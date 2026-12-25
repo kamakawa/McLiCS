@@ -1,3 +1,6 @@
+// McLics - Monte Carlo Liquid Crystal Simulator
+// Copyright (C) 2026 The McLics authors (see AUTHORS)
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "../include/evolve.h"
 
 #include <gsl/gsl_randist.h>
@@ -10,10 +13,13 @@
 #include "../include/define.h"
 #include "../include/geometry.h"
 #include "../include/io.h"
-#include "../include/monte_carlo.h"
 #include "../include/parameter_order.h"
 #include "../include/parameters.h"
 #include "../include/potential.h"
+
+// CPU Monte Carlo step and energy. The GPU versions are in evolve.cu.
+
+// Copies site pos into nLocal, or marks it as absent (pt = 0) when the neighbour does not exist (free boundary).
 void inline setNni(unsigned int pos, int conditional, nni *nLocal, float *ni, int *pt) {
   if (conditional == 1) {
     nLocal->x = ni[pos * 3 + 0];
@@ -25,39 +31,23 @@ void inline setNni(unsigned int pos, int conditional, nni *nLocal, float *ni, in
   }
 }
 float EvolveN::energy_calculator() {
+  // The static variables below are set up on the first call and reused: McLics runs one simulation per process.
   static const int Nt = params->Nx * params->Ny * params->Nz;
-  static int valid = 0;
-  static bool setUp;
-  if (setUp) {
-    for (int ii = 0; ii < Nt; ii++) {
-      if (pt[ii])
-        valid++;
-    }
+  static int nValid = -1;
+  if (nValid < 0) {
+    nValid = 0;
+    for (int idx = 0; idx < Nt; idx++) nValid += pt[idx] ? 1 : 0;
   }
 
   double Etot = 0;
-#pragma omp parallel for simd reduction(+ : Etot) schedule(simd : dynamic) num_threads(omp_get_max_threads())
+#pragma omp parallel for simd reduction(+ : Etot) schedule(simd : static) num_threads(omp_get_max_threads())
   for (int idx = 0; idx < Nt; idx++) {
-    nni nLocal[28];
+    if (pt[idx] == 0) continue;
+    nni nLocal[8];
 
     int i = idx % Nx;
     int j = (idx / Nx) % Ny;
     int k = idx / (Nx * Ny);
-    if (i >= Nx || i<0) {
-      printf("Tem cachorro nesse mato (%d %d %d )\n", i, j, k);
-      fflush(stdout);
-      exit(1);
-    }
-    if (j >= Ny|| j<0) {
-      printf("Tem cachorro nesse mato (%d %d %d )\n", i, j, k);
-      fflush(stdout);
-      exit(1);
-    }
-    if (k >= Nz|| k<0) {
-      printf("Tem cachorro nesse mato (%d %d %d )\n", i, j, k);
-      fflush(stdout);
-      exit(1);
-    }
 
     int im = (i - 1), ip = (i + 1);
     int jm = (j - 1), jp = (j + 1);
@@ -78,78 +68,56 @@ float EvolveN::energy_calculator() {
       nLocal[7].y = geometry->ns[(i + Nx * (j + Ny * k)) * 3 + 1];
       nLocal[7].z = geometry->ns[(i + Nx * (j + Ny * k)) * 3 + 2];
       nLocal[7].pt = 1;
-      //~ printf("%g %g %g %d\n",nLocal[7].x,nLocal[7].y,nLocal[7].z,nLocal[7].pt );
     }
-    if (params->neighbourKind > 1) {
-      setNni(ip+ Nx * (jp+ Ny * k ), neighbour[0] * neighbour[2], &nLocal[ 8], ni, pt);
-      setNni(ip+ Nx * (jm+ Ny * k ), neighbour[0] * neighbour[3], &nLocal[ 9], ni, pt);
-      setNni(ip+ Nx * (j + Ny * kp), neighbour[0] * neighbour[4], &nLocal[10], ni, pt);
-      setNni(ip+ Nx * (j + Ny * km), neighbour[0] * neighbour[5], &nLocal[11], ni, pt);
-      setNni(im+ Nx * (jp+ Ny * k ), neighbour[1] * neighbour[2], &nLocal[12], ni, pt);
-      setNni(im+ Nx * (jm+ Ny * k ), neighbour[1] * neighbour[3], &nLocal[13], ni, pt);
-      setNni(im+ Nx * (j + Ny * kp), neighbour[1] * neighbour[4], &nLocal[14], ni, pt);
-      setNni(im+ Nx * (j + Ny * km), neighbour[1] * neighbour[5], &nLocal[15], ni, pt);
-      setNni(i + Nx * (jp+ Ny * kp), neighbour[2] * neighbour[4], &nLocal[16], ni, pt);
-      setNni(i + Nx * (jp+ Ny * km), neighbour[2] * neighbour[5], &nLocal[17], ni, pt);
-      setNni(i + Nx * (jm+ Ny * kp), neighbour[3] * neighbour[4], &nLocal[18], ni, pt);
-      setNni(i + Nx * (jm+ Ny * km), neighbour[3] * neighbour[5], &nLocal[19], ni, pt);
-    }
-    if (params->neighbourKind == 3) {
-      setNni(ip + Nx * (jp + Ny * kp), neighbour[0] * neighbour[2] * neighbour[4], &nLocal[20], ni, pt);
-      setNni(ip + Nx * (jp + Ny * km), neighbour[0] * neighbour[2] * neighbour[5], &nLocal[21], ni, pt);
-      setNni(ip + Nx * (jm + Ny * kp), neighbour[0] * neighbour[3] * neighbour[4], &nLocal[22], ni, pt);
-      setNni(ip + Nx * (jm + Ny * km), neighbour[0] * neighbour[3] * neighbour[5], &nLocal[23], ni, pt);
-      setNni(im + Nx * (jp + Ny * kp), neighbour[1] * neighbour[2] * neighbour[4], &nLocal[24], ni, pt);
-      setNni(im + Nx * (jp + Ny * km), neighbour[1] * neighbour[2] * neighbour[5], &nLocal[25], ni, pt);
-      setNni(im + Nx * (jm + Ny * kp), neighbour[1] * neighbour[3] * neighbour[4], &nLocal[26], ni, pt);
-      setNni(im + Nx * (jm + Ny * km), neighbour[1] * neighbour[3] * neighbour[5], &nLocal[27], ni, pt);
-    }
-    Etot += geometry->latice_Potential(nLocal);
+    Etot += geometry->site_energy(nLocal);
   }
-  return Etot / Nt;
+  return Etot / nValid;
 }
 
+// Metropolis sweep with a checkerboard update. The lattice is divided into 8 sublattices by the parity of
+// (i, j, k); sites of one sublattice have no common bonds, so they are updated in parallel, and the 8 sublattices
+// are visited in turn (tick = 0..7). For each site:
+//   1. trial rotation of n by the angle pi*va, va uniform in (-ang_var, ang_var), about x, y or z (chosen at random);
+//   2. accept with probability min(1, exp(-dE/T)), dE from the site energy (geometry->site_energy);
+//   3. for polar models (flipMove), a second trial n -> -n with the same rule.
+// After the sweep, ang_var is multiplied (divided) by 0.99 when the acceptance of step 1 is below (above) 50%,
+// in all phases of the run, including the measurement steps.
 void EvolveN::Monte_Carlo_Step(float &ang_var, gsl_rng **r) {
+  // The static variables below are set up on the first call and reused: McLics runs one simulation per process.
   float T = params->T;
   static int Nt = params->Nx * params->Ny * params->Nz;
-  static int vallid = 0;
-  static float *myNi = (float *)calloc(Nt * 3, sizeof(float));
+  static int nValid = 0;
   int acceptance;
-  int idx;
-  static int time = 0;
   acceptance = 0;
   int iBoxSize = 2;
   int jBoxSize = 2;
   int kBoxSize = 2;
-  int Ni = Nx / 2 + Nx % 2;
-  int Nj = Ny / 2 + Ny % 2;
-  int Nk = Nz / 2 + Nz % 2;
-  int Ntt = Ni * Nj * Nk;
+  int nBoxX = Nx / 2 + Nx % 2;
+  int nBoxY = Ny / 2 + Ny % 2;
+  int nBoxZ = Nz / 2 + Nz % 2;
+  int Ntt = nBoxX * nBoxY * nBoxZ;
   static bool setUp = true;
   if (setUp) {
     for (int ii = 0; ii < Nt; ii++)
       if (pt[ii])
-        vallid++;
+        nValid++;
     setUp = false;
   }
-  for (int i = 0; i < Nt * 3; i++)
-    myNi[i] = ni[i];
 #pragma omp parallel num_threads(omp_get_max_threads())
   for (int tick = 0; tick < 8; tick++) {
-#pragma omp for simd reduction(+ : acceptance) schedule(simd : dynamic)
+#pragma omp for simd reduction(+ : acceptance) schedule(simd : static)
     for (int nt = 0; nt < Ntt; nt++) {
-      float E_new, E_old, rotation_type, va, ranVal;
+      float E_new, E_old, rotation_type, va;
       int i, j, k;
       float nNew[3];
       int thread = omp_get_thread_num();
-      int iBox = nt % Ni;
-      int jBox = (nt / Ni) % Nj;
-      int kBox = nt / Ni / Nj;
+      int iBox = nt % nBoxX;
+      int jBox = (nt / nBoxX) % nBoxY;
+      int kBox = nt / nBoxX / nBoxY;
       int di = tick % 2;
       int dj = (tick / 2) % 2;
       int dk = tick / 4;
-      const static int nti = params->neighbourKind == 2 ? 20 : (params->neighbourKind == 3 ? +28 : 8);
-      nni nLocal[nti];
+      nni nLocal[8];
 
       i = di + iBox * iBoxSize;
       if (i >= Nx)
@@ -181,35 +149,8 @@ void EvolveN::Monte_Carlo_Step(float &ang_var, gsl_rng **r) {
         nLocal[7].y = geometry->ns[(i + Nx * (j + Ny * k)) * 3 + 1];
         nLocal[7].z = geometry->ns[(i + Nx * (j + Ny * k)) * 3 + 2];
         nLocal[7].pt = 1;
-        //~ printf("%g %g %g %d\n",nLocal[7].x,nLocal[7].y,nLocal[7].z,nLocal[7].pt );
       }
-      if (params->neighbourKind > 1) {
-        setNni(ip+ Nx * (jp+ Ny * k ), neighbour[0] * neighbour[2], &nLocal[ 8], ni, pt);
-        setNni(ip+ Nx * (jm+ Ny * k ), neighbour[0] * neighbour[3], &nLocal[ 9], ni, pt);
-        setNni(ip+ Nx * (j + Ny * kp), neighbour[0] * neighbour[4], &nLocal[10], ni, pt);
-        setNni(ip+ Nx * (j + Ny * km), neighbour[0] * neighbour[5], &nLocal[11], ni, pt);
-        setNni(im+ Nx * (jp+ Ny * k ), neighbour[1] * neighbour[2], &nLocal[12], ni, pt);
-        setNni(im+ Nx * (jm+ Ny * k ), neighbour[1] * neighbour[3], &nLocal[13], ni, pt);
-        setNni(im+ Nx * (j + Ny * kp), neighbour[1] * neighbour[4], &nLocal[14], ni, pt);
-        setNni(im+ Nx * (j + Ny * km), neighbour[1] * neighbour[5], &nLocal[15], ni, pt);
-        setNni(i + Nx * (jp+ Ny * kp), neighbour[2] * neighbour[4], &nLocal[16], ni, pt);
-        setNni(i + Nx * (jp+ Ny * km), neighbour[2] * neighbour[5], &nLocal[17], ni, pt);
-        setNni(i + Nx * (jm+ Ny * kp), neighbour[3] * neighbour[4], &nLocal[18], ni, pt);
-        setNni(i + Nx * (jm+ Ny * km), neighbour[3] * neighbour[5], &nLocal[19], ni, pt);
-      }
-      if (params->neighbourKind == 3) {
-        setNni(ip + Nx * (jp + Ny * kp), neighbour[0] * neighbour[2] * neighbour[4], &nLocal[20], ni, pt);
-        setNni(ip + Nx * (jp + Ny * km), neighbour[0] * neighbour[2] * neighbour[5], &nLocal[21], ni, pt);
-        setNni(ip + Nx * (jm + Ny * kp), neighbour[0] * neighbour[3] * neighbour[4], &nLocal[22], ni, pt);
-        setNni(ip + Nx * (jm + Ny * km), neighbour[0] * neighbour[3] * neighbour[5], &nLocal[23], ni, pt);
-        setNni(im + Nx * (jp + Ny * kp), neighbour[1] * neighbour[2] * neighbour[4], &nLocal[24], ni, pt);
-        setNni(im + Nx * (jp + Ny * km), neighbour[1] * neighbour[2] * neighbour[5], &nLocal[25], ni, pt);
-        setNni(im + Nx * (jm + Ny * kp), neighbour[1] * neighbour[3] * neighbour[4], &nLocal[26], ni, pt);
-        setNni(im + Nx * (jm + Ny * km), neighbour[1] * neighbour[3] * neighbour[5], &nLocal[27], ni, pt);
-      }
-      //~ va=gsl_rng_uniform(r)*ang_var;
       va = (2 * gsl_rng_uniform(r[thread]) - 1) * ang_var;
-      // Create a rotation candidate
       rotation_type = gsl_rng_uniform(r[thread]);
       {
         if (rotation_type < 0.333) {
@@ -226,49 +167,55 @@ void EvolveN::Monte_Carlo_Step(float &ang_var, gsl_rng **r) {
           nNew[2] = niz(i, j, k);
         }
       }
+      // Renormalize so that rounding errors of successive rotations do not accumulate (as in the GPU kernel).
+      {
+        float norm = sqrtf(nNew[0] * nNew[0] + nNew[1] * nNew[1] + nNew[2] * nNew[2]);
+        nNew[0] /= norm;
+        nNew[1] /= norm;
+        nNew[2] /= norm;
+      }
 
-      // Old energy calculation
-      E_old = geometry->latice_Potential(nLocal);
-      // New energy calculation
+      E_old = geometry->site_energy(nLocal);
       nLocal[0].x = nNew[0];
       nLocal[0].y = nNew[1];
       nLocal[0].z = nNew[2];
-      E_new = geometry->latice_Potential(nLocal);
+      E_new = geometry->site_energy(nLocal);
 
-      // test new config
-      if (gsl_rng_uniform(r[thread]) < exp(-(E_new - E_old) / T)) {
+      float E_cur = E_old;
+      // Metropolis; T = 0 is its T -> 0+ limit (accept if the energy does not increase). The random number is
+      // always drawn, so the random sequence for T > 0 does not depend on this branch.
+      float u = gsl_rng_uniform(r[thread]);
+      if (T > 0 ? u < exp(-(E_new - E_old) / T) : E_new <= E_old) {
         nix(i, j, k) = nNew[0];
         niy(i, j, k) = nNew[1];
         niz(i, j, k) = nNew[2];
+        E_cur = E_new;
         acceptance++;
+      }
+      // Separate n -> -n trial; kept out of `acceptance` so it does not bias the ang_var adaptation.
+      if (params->flipMove) {
+        nLocal[0].x = -nix(i, j, k);
+        nLocal[0].y = -niy(i, j, k);
+        nLocal[0].z = -niz(i, j, k);
+        float E_flip = geometry->site_energy(nLocal);
+        float uf = gsl_rng_uniform(r[thread]);
+        if (T > 0 ? uf < exp(-(E_flip - E_cur) / T) : E_flip <= E_cur) {
+          nix(i, j, k) = nLocal[0].x;
+          niy(i, j, k) = nLocal[0].y;
+          niz(i, j, k) = nLocal[0].z;
+        }
       }
     }
   }
 
-      // printf("- %d %g %d %g\n",acceptance, 1.0*acceptance/vallid,vallid,ang_var);
-  //~   #pragma omp barrier
-  if (1.0 * acceptance / vallid < 0.5) {
+  if (1.0 * acceptance / nValid < 0.5) {
     ang_var *= 0.99;
     if (ang_var < 0.01)
       ang_var = 0.01;
-  } else if (1.0 * acceptance / vallid > 0.5) {
+  } else if (1.0 * acceptance / nValid > 0.5) {
     ang_var /= 0.99;
     if (ang_var > 1.0) {
       ang_var -= 0.5;
-    }
-  }
-}
-void Evolve::check_Points(int *pt, Parameters params) {
-  VallidPoints = 0;
-  int Nx = params.Nx;
-  int Ny = params.Ny;
-  int Nz = params.Nz;
-  for (int k = 0; k < Nz; k++) {
-    for (int j = 0; j < Ny; j++) {
-      for (int i = 0; i < Nx; i++) {
-        if (pti(i, j, k))
-          VallidPoints++;
-      }
     }
   }
 }

@@ -1,7 +1,11 @@
+// McLics - Monte Carlo Liquid Crystal Simulator
+// Copyright (C) 2026 The McLics authors (see AUTHORS)
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include <iostream>
 #include <math.h>
 #include <omp.h>
 #include <string>
+#include <cstring>
 #include <vector>
 #include <gsl/gsl_rng.h>
 #include <gsl/gsl_randist.h>
@@ -10,7 +14,6 @@
 #include "../include/geometry.h"
 #include "../include/anchoring.h"
 #include "../include/io.h"
-#include "../include/monte_carlo.h"
 #include "../include/parameters.h"
 #include "../include/parameter_order.h"
 #include "../include/potential.cuh"
@@ -22,28 +25,31 @@ namespace cg = cooperative_groups;
 #include <curand_kernel.h>
 using std::string;
 
-// Simple CUDA error checking helper
-#define CUDA_CHECK(call) do { \
-  cudaError_t _e = (call); \
-  if (_e != cudaSuccess) { \
-    printf("CUDA error %s:%d: %s\n", __FILE__, __LINE__, cudaGetErrorString(_e)); \
-    exit(20); \
-  } \
-} while (0)
+// GPU Monte Carlo step and energy (see include/evolve.cuh for the data layout).
+// Device functions cannot be addressed from the host, so the potential, boundary, geometry and anchoring functions
+// are chosen on the device: setGPUup and setSurfaces (one-thread kernels) store pointers to them in the __device__
+// variables below, once, in the first call of Monte_Carlo_Step_GPU.
 
-__global__ void initRNG(curandState *const rngStates, const unsigned int seed, const unsigned int nStates)
+// One cuRAND state per 2x2x2 box (launched with a grid of tick.x * tick.y * tick.z blocks of one thread); the
+// state of box b is used by the thread that updates a site of box b in every checkerboard pass.
+__global__ void initRNG(curandState *const rngStates, const unsigned int seed, dim3 tick)
 {
-  const unsigned int tid = blockIdx.x * blockDim.x + threadIdx.x;
-  if (tid >= nStates) return;
+  // Determine thread ID
+  unsigned int tid = blockIdx.x+tick.x*(blockIdx.y+tick.y*blockIdx.z);
+  // Initialise the RNG
   curand_init(seed, tid, 0, &rngStates[tid]);
 }
 
-__device__ float (*bulk_potentialGPU)(float ni[3], float nj[3], Parameters *params, float rij[3], int nk);
+// Pointers set on the device by setGPUup / setSurfaces / passGPUns:
+//   d_ns       per-site vector passed to the anchoring kernel: the outward normal, or the easy axis for rp and
+//              rp_tangent (see Monte_Carlo_Step_GPU); d_W, d_easy: strength and lab easy axis (rp_ghrl) per surface.
+__device__ float (*bulk_potentialGPU)(float ni[3], float nj[3], Parameters *params, float rij[3]);
 __device__ int (*xBoundary_GPU)(int &ii, int NN);
 __device__ int (*yBoundary_GPU)(int &ii, int NN);
 __device__ int (*zBoundary_GPU)(int &ii, int NN);
 __device__ float *d_ns, *d_phi_s, *d_theta_s, *d_W;
-__device__ float (*latice_Potential_GPU)(const nni fullni[20], Parameters *params);
+__device__ float *d_easy;
+__device__ float (*site_energy_GPU)(const nni fullni[20], Parameters *params);
 __device__ p_Surface_Potential *d_Surface_Potential_GPU; 
 __device__ void setNni(unsigned int pos, int conditional , nni *nLocal, float *ni, int *pt) {
   if(conditional==1) {
@@ -55,6 +61,8 @@ __device__ void setNni(unsigned int pos, int conditional , nni *nLocal, float *n
     nLocal->pt=0;
   }
 }
+// Energy of every site (0 on empty sites) into h_eLat; summed and divided by the number of non-empty sites in
+// energy_calculator_GPU, as on the CPU.
 __global__ void get_Energy (float *ni, 
                             int *pt, 
                             Parameters *params, 
@@ -64,12 +72,10 @@ __global__ void get_Energy (float *ni,
   int Nz=params->Nz;
   int idx=blockIdx.x*blockDim.x+threadIdx.x;
   if (idx>Nx*Ny*Nz-1) return;
-  // idx = i + Nx*(j + Ny*k)
-  int i = idx % Nx;
-  int j = (idx / Nx) % Ny;
-  int k = idx / (Nx * Ny);
-  // nni nLocal[8+(params->neighbourKind==2?12:0)+(params->neighbourKind==3?20:0)];
-  nni nLocal[28];
+  int i=idx%Nx;
+  int j=(idx/Nx)%Ny;
+  int k=idx/(Nx*Ny);
+  nni nLocal[8];
   
   int im=(i-1); int ip=(i+1);
   int jm=(j-1); int jp=(j+1);
@@ -97,48 +103,27 @@ __global__ void get_Energy (float *ni,
     nLocal[7].y=d_ns[(i+Nx*(j+Ny*k))*3+1];
     nLocal[7].z=d_ns[(i+Nx*(j+Ny*k))*3+2];  
     nLocal[7].pt=pt[(i+Nx*(j+Ny*k))];
-    // printf("%g %g %g %d\n",nLocal[7].x,nLocal[7].y,nLocal[7].z,nLocal[7].pt ); 
   }
-  if (params->neighbourKind >1) {
-    setNni(ip+Nx*(jp+Ny*k),neighbour[0]*neighbour[2],&nLocal[8],ni,pt);
-    setNni(ip+Nx*(jm+Ny*k),neighbour[0]*neighbour[3],&nLocal[9],ni,pt);
-    setNni(ip+Nx*(j+Ny*kp),neighbour[0]*neighbour[4],&nLocal[10],ni,pt);
-    setNni(ip+Nx*(j+Ny*km),neighbour[0]*neighbour[5],&nLocal[11],ni,pt);
-    setNni(im+Nx*(jp+Ny*k),neighbour[1]*neighbour[2],&nLocal[12],ni,pt);
-    setNni(im+Nx*(jm+Ny*k),neighbour[1]*neighbour[3],&nLocal[13],ni,pt);
-    setNni(im+Nx*(j+Ny*kp),neighbour[1]*neighbour[4],&nLocal[14],ni,pt);
-    setNni(im+Nx*(j+Ny*km),neighbour[1]*neighbour[5],&nLocal[15],ni,pt);
-    setNni(i+Nx*(jp+Ny*kp),neighbour[2]*neighbour[4],&nLocal[16],ni,pt);
-    setNni(i+Nx*(jp+Ny*km),neighbour[2]*neighbour[5],&nLocal[17],ni,pt);
-    setNni(i+Nx*(jm+Ny*kp),neighbour[3]*neighbour[4],&nLocal[18],ni,pt);
-    setNni(i+Nx*(jm+Ny*km),neighbour[3]*neighbour[5],&nLocal[19],ni,pt);
-  }  
-  if (params->neighbourKind == 3 ) {
-    setNni(ip+Nx*(jp+Ny*kp),neighbour[0]*neighbour[2]*neighbour[4],&nLocal[20],ni,pt);
-    setNni(ip+Nx*(jp+Ny*km),neighbour[0]*neighbour[2]*neighbour[5],&nLocal[21],ni,pt);
-    setNni(ip+Nx*(jm+Ny*kp),neighbour[0]*neighbour[3]*neighbour[4],&nLocal[22],ni,pt);
-    setNni(ip+Nx*(jm+Ny*km),neighbour[0]*neighbour[3]*neighbour[5],&nLocal[23],ni,pt);
-    setNni(im+Nx*(jp+Ny*kp),neighbour[1]*neighbour[2]*neighbour[4],&nLocal[24],ni,pt);
-    setNni(im+Nx*(jp+Ny*km),neighbour[1]*neighbour[2]*neighbour[5],&nLocal[25],ni,pt);
-    setNni(im+Nx*(jm+Ny*kp),neighbour[1]*neighbour[3]*neighbour[4],&nLocal[26],ni,pt);
-    setNni(im+Nx*(jm+Ny*km),neighbour[1]*neighbour[3]*neighbour[5],&nLocal[27],ni,pt);
-  }
-  h_eLat[idx]=latice_Potential_GPU(nLocal, params);
+  h_eLat[idx]=site_energy_GPU(nLocal, params);
 }
-__global__ void callMCGPU(dim3 tick,
-                          int di,
-                          int dj,
-                          int dk,
-                          float *d_ni,
-                          int *d_pt,
-                          float *d_T,
-                          float ang_var,
-                          curandState *const d_rngStates,
-                          unsigned int *d_acc,
+__global__ void callMCGPU(EvolveNGPU * evolve, 
+                          dim3 tick, 
+                          int di, 
+                          int dj, 
+                          int dk, 
+                          float *d_ni, 
+                          int *d_pt, 
+                          float *d_T, 
+                          float ang_var, 
+                          curandState *const d_rngStates, 
+                          unsigned int *d_acc, 
                           Parameters *d_params) {
-  EvolveNGPU::MC_GPU(tick, di, dj, dk, d_ni, d_pt, d_T, ang_var, d_rngStates, d_acc, d_params);
+  evolve->MC_GPU(tick, di, dj, dk, d_ni, d_pt, d_T, ang_var, d_rngStates, d_acc, d_params);
 }
 
+// Trial move of one site of the sublattice (di, dj, dk): the site (di + 2 iBox, dj + 2 jBox, dk + 2 kBox) of the box
+// handled by this thread. Same move and acceptance rule as EvolveN::Monte_Carlo_Step (evolve.cpp); acceptance[]
+// receives 1 for an accepted rotation (flips are not counted).
 __device__ void EvolveNGPU::MC_GPU (dim3 tick, 
                                     int di, 
                                     int dj, 
@@ -155,17 +140,12 @@ __device__ void EvolveNGPU::MC_GPU (dim3 tick,
   int Nz=params->Nz;
   float fPi=M_PI;
   int Idx=blockIdx.x*blockDim.x+threadIdx.x;
-  // Kernels may launch with more threads than tick.x*tick.y*tick.z.
-  // Guard before reading rngStates[Idx].
-  const int nStates = (int)(tick.x * tick.y * tick.z);
-  if (Idx >= nStates) return;
   int iBox=Idx%tick.x;
   int jBox=((Idx)/tick.x)%tick.y;
   int kBox=Idx/(tick.x*tick.y);
   curandState *localState = &rngStates[Idx];
   float T=*d_T;
-  const int nti=28;
-  nni nLocal[nti];
+  nni nLocal[8];
   
     float E_new=0, E_old=0, va, ranVal;
     int i,j,k;
@@ -222,63 +202,54 @@ __device__ void EvolveNGPU::MC_GPU (dim3 tick,
       nLocal[7].z=d_ns[(i+Nx*(j+Ny*k))*3+2];  
       nLocal[7].pt=pt[(i+Nx*(j+Ny*k))];
     }
-    if (params->neighbourKind >1) {
-      setNni(ip+Nx*(jp+Ny*k ),neighbour[0]*neighbour[2],&nLocal[ 8],ni,pt);
-      setNni(ip+Nx*(jm+Ny*k ),neighbour[0]*neighbour[3],&nLocal[ 9],ni,pt);
-      setNni(ip+Nx*(j +Ny*kp),neighbour[0]*neighbour[4],&nLocal[10],ni,pt);
-      setNni(ip+Nx*(j +Ny*km),neighbour[0]*neighbour[5],&nLocal[11],ni,pt);
-      setNni(im+Nx*(jp+Ny*k ),neighbour[1]*neighbour[2],&nLocal[12],ni,pt);
-      setNni(im+Nx*(jm+Ny*k ),neighbour[1]*neighbour[3],&nLocal[13],ni,pt);
-      setNni(im+Nx*(j +Ny*kp),neighbour[1]*neighbour[4],&nLocal[14],ni,pt);
-      setNni(im+Nx*(j +Ny*km),neighbour[1]*neighbour[5],&nLocal[15],ni,pt);
-      setNni(i +Nx*(jp+Ny*kp),neighbour[2]*neighbour[4],&nLocal[16],ni,pt);
-      setNni(i +Nx*(jp+Ny*km),neighbour[2]*neighbour[5],&nLocal[17],ni,pt);
-      setNni(i +Nx*(jm+Ny*kp),neighbour[3]*neighbour[4],&nLocal[18],ni,pt);
-      setNni(i +Nx*(jm+Ny*km),neighbour[3]*neighbour[5],&nLocal[19],ni,pt);
-    } 
-    if (params->neighbourKind == 3 ) {
-      setNni(ip+Nx*(jp+Ny*kp),neighbour[0]*neighbour[2]*neighbour[4],&nLocal[20],ni,pt);
-      setNni(ip+Nx*(jp+Ny*km),neighbour[0]*neighbour[2]*neighbour[5],&nLocal[21],ni,pt);
-      setNni(ip+Nx*(jm+Ny*kp),neighbour[0]*neighbour[3]*neighbour[4],&nLocal[22],ni,pt);
-      setNni(ip+Nx*(jm+Ny*km),neighbour[0]*neighbour[3]*neighbour[5],&nLocal[23],ni,pt);
-      setNni(im+Nx*(jp+Ny*kp),neighbour[1]*neighbour[2]*neighbour[4],&nLocal[24],ni,pt);
-      setNni(im+Nx*(jp+Ny*km),neighbour[1]*neighbour[2]*neighbour[5],&nLocal[25],ni,pt);
-      setNni(im+Nx*(jm+Ny*kp),neighbour[1]*neighbour[3]*neighbour[4],&nLocal[26],ni,pt);
-      setNni(im+Nx*(jm+Ny*km),neighbour[1]*neighbour[3]*neighbour[5],&nLocal[27],ni,pt);
-    }  
-    //Old energy calculation
-    E_old=latice_Potential_GPU(nLocal, params);
-    //New energy calculation
+    E_old=site_energy_GPU(nLocal, params);
     nLocal[0].x = nNew[0];
     nLocal[0].y = nNew[1];
     nLocal[0].z = nNew[2];
-    E_new=latice_Potential_GPU(nLocal, params);
+    E_new=site_energy_GPU(nLocal, params);
   
     //test new config
     ranVal=curand_uniform(localState);
-    if (ranVal<=expf(-(E_new-E_old)/T) )
+    float E_cur=E_old;
+    // Metropolis; T = 0 is its T -> 0+ limit (accept if the energy does not increase)
+    if (T > 0 ? ranVal<=expf(-(E_new-E_old)/T) : E_new<=E_old)
     {
       nix(i,j,k) = nNew[0];
       niy(i,j,k) = nNew[1];
       niz(i,j,k) = nNew[2];
+      E_cur=E_new;
       acceptance[ii]=1;
     }else{
       acceptance[ii]=0;
     }
+    // Separate n -> -n trial; kept out of `acceptance` so it does not bias the ang_var adaptation.
+    if (params->flipMove)
+    {
+      nLocal[0].x = -nix(i,j,k);
+      nLocal[0].y = -niy(i,j,k);
+      nLocal[0].z = -niz(i,j,k);
+      float E_flip=site_energy_GPU(nLocal, params);
+      float uf=curand_uniform(localState);
+      if (T > 0 ? uf<=expf(-(E_flip-E_cur)/T) : E_flip<=E_cur)
+      {
+        nix(i,j,k) = nLocal[0].x;
+        niy(i,j,k) = nLocal[0].y;
+        niz(i,j,k) = nLocal[0].z;
+      }
+    }
 }
 
+// Selects the bulk potential, boundary functions and site-energy function from the names in params (the host
+// has already validated them).
 __global__ void setGPUup(Parameters *params, int n_surf) {
-    if ( d_strcmp(params->potential,"ll")*d_strcmp(params->potential,"lebwohl-lahser")==0 ) {
+    if ( d_strcmp(params->potential,"ll")*d_strcmp(params->potential,"lebwohl-lasher")==0 ) {
      bulk_potentialGPU=&Bulk_Energy_Lebwohl_Lasher_GPU;
-     printf("Using lebwohl-lasher potential\n");
-   }else if (d_strcmp(params->potential,"ghrl")*d_strcmp(params->potential,"grun-hess")==0 ) {
+   }else if (d_strcmp(params->potential,"ghrl")*d_strcmp(params->potential,"gruhn-hess")==0 ) {
      bulk_potentialGPU=&Bulk_Energy_GHRL_GPU;
-     printf("Using gruhn-hess potential\n");
    }else if ( d_strcmp(params->potential,"pear")==0 ) {
      bulk_potentialGPU=&Bulk_Energy_Selinger_Pear_GPU;
-     printf("Using splay-bend potential\n");
    }else{
-     printf("%s potential not programed.\n Try lebwohl-lasher(LL), pear, BC or gruhn-hess(GHRL)",params->potential);
+     printf("GPU: potential %s not implemented (options: ll, ghrl, pear)\n",params->potential);
    }
    if(d_strcmp(params->XBoundtype,"free")==0) xBoundary_GPU = &Free_Boundary_GPU;
    else if (d_strcmp(params->XBoundtype,"periodic")==0) xBoundary_GPU = &Periodic_Boundary_GPU;
@@ -290,47 +261,65 @@ __global__ void setGPUup(Parameters *params, int n_surf) {
    else if (d_strcmp(params->ZBoundtype,"periodic")==0) zBoundary_GPU = &Periodic_Boundary_GPU;
    
    if ( d_strcmp(params->geometry,"bulk")==0 )
-     latice_Potential_GPU =  Bulk_latice_Potential_GPU;
+     site_energy_GPU =  Bulk_site_energy_GPU;
    else if ( d_strcmp(params->geometry,"slab")==0 )
-     latice_Potential_GPU =  Slab_latice_Potential_GPU;
+     site_energy_GPU =  Slab_site_energy_GPU;
    else if ( d_strcmp(params->geometry,"sphere")==0 )
-     latice_Potential_GPU =  Sphere_latice_Potential_GPU;
+     site_energy_GPU =  Sphere_site_energy_GPU;
    else if ( d_strcmp(params->geometry,"custom")==0 )
-     latice_Potential_GPU = Custom_latice_Potential_GPU;
+     site_energy_GPU = Custom_site_energy_GPU;
 }
-__global__ void passGPUns(float *host, float *h_W) {
+__global__ void passGPUns(float *host, float *h_W, float *h_easy) {
   d_ns=host;
   d_W=h_W;
+  d_easy=h_easy;
 }
+// Kernel for surface ii, selected by the Anchoring name (getName(), include/anchoring.h). LL-form types reduce to
+// -(n.v)^2 (RP kernel) or +(n.v)^2 (FG kernel) with v = d_ns of the site: the normal for homeotropic, the easy axis
+// for rp and rp_tangent (written into d_ns by Monte_Carlo_Step_GPU). The kernels return the energy per unit W.
 __global__ void setSurfaces(p_Surface_Potential *host, int nSurfaces, char *surface_names, int ii) {
   d_Surface_Potential_GPU=host;
        if ( d_strcmp(surface_names,"Homeotropic Anchoring")==0)
           d_Surface_Potential_GPU[ii]=RP_Surface_Potential_GPU;
-       else if ( d_strcmp(surface_names,"Founier-Galatola like Anchoring")==0)
+       else if ( d_strcmp(surface_names,"Fournier-Galatola Anchoring")==0)
           d_Surface_Potential_GPU[ii]=FG_Surface_Potential_GPU;
-       else if ( d_strcmp(surface_names,"Rapine Papoular Anchoring")==0)
+       else if ( d_strcmp(surface_names,"Rapini-Papoular Anchoring")==0)
           d_Surface_Potential_GPU[ii]=RP_Surface_Potential_GPU;
-       else if ( d_strcmp(surface_names,"Strong Anchoring")==0)
-          d_Surface_Potential_GPU[ii]=Strong_Anchoring_GPU;
+       else if ( d_strcmp(surface_names,"Rapini-Papoular Tangent Anchoring")==0)
+          d_Surface_Potential_GPU[ii]=RP_Surface_Potential_GPU;
        else if ( d_strcmp(surface_names,"Homeotropic Anchoring GHRL")==0)
-          d_Surface_Potential_GPU[ii]=RP_Surface_Potential_GHRL_GPU;
-       else if ( d_strcmp(surface_names,"Founier-Galatola like Anchoring GHRL")==0)
+          d_Surface_Potential_GPU[ii]=Homeotropic_Surface_Potential_GHRL_GPU;
+       else if ( d_strcmp(surface_names,"Fournier-Galatola Anchoring GHRL")==0)
           d_Surface_Potential_GPU[ii]=FG_Surface_Potential_GHRL_GPU;
-       else if ( d_strcmp(surface_names,"Rapine Papoular Anchoring GHRL")==0)
+       else if ( d_strcmp(surface_names,"Rapini-Papoular Anchoring GHRL")==0)
           d_Surface_Potential_GPU[ii]=RP_Surface_Potential_GHRL_GPU;
-       else if ( d_strcmp(surface_names,"Strong Anchoring GHRL")==0)
-          d_Surface_Potential_GPU[ii]=Strong_Anchoring_GHRL_GPU;
-    printf("GPU: %s\n",surface_names);
     
 }
-__global__ void setELat(double *h_eLat) {
-  h_eLat[0]=1;
+// Sums n device values; the total ends up at index 0 of the returned buffer
+// (either d_data or d_tmp). Each pass reads one buffer and writes the other,
+// so blocks never overwrite values another block has yet to read.
+// d_tmp must hold at least ceil(n/maxThreads) elements; d_data is clobbered.
+template <typename T>
+static T *reduce_to_one(T *d_data, T *d_tmp, int n, int maxThreads) {
+  T *src=d_data, *dst=d_tmp;
+  while (n>1) {
+    int threads = n<maxThreads ? n : maxThreads;
+    int blocks = (n+threads-1)/threads;
+    reduce_sum<<<blocks,threads,threads*sizeof(T)>>>(src,dst,n);
+    n=blocks;
+    T *swap=src; src=dst; dst=swap;
+  }
+  return src;
 }
 
-void EvolveNGPU::Monte_Carlo_Step_GPU(float &ang_var, gsl_rng * r) {
-  // NOTE: 'r' is kept for API compatibility; GPU uses curand.
+// One sweep: 8 kernel launches (one per sublattice), then the accepted rotations are summed on the device and
+// ang_var is adapted as on the CPU. The first call also sets up the device functions and surface data.
+void EvolveNGPU::Monte_Carlo_Step_GPU(float &ang_var) {
+  // The static variables below are set up on the first call and reused: McLics runs one simulation per process.
+  float *ns;
   static unsigned int nThread=8;
-  static int redSteps, redSteps2, nRed, maxNThread, vallid=0;
+  static int maxNThread, nValid=0;
+  static unsigned int *d_accTmp;
   static int Nt=params->Nx*params->Ny*params->Nz;
   static bool setupGPU=true;
   if (cudaGetLastError()!=cudaSuccess) {
@@ -341,7 +330,7 @@ void EvolveNGPU::Monte_Carlo_Step_GPU(float &ang_var, gsl_rng * r) {
   {
     int nSurfaces=geometry->nSurfaces;
     for (int ii=0; ii<Nt; ii++)
-      vallid+=pt[ii]?1:0;
+      nValid+=pt[ii]?1:0;
     cudaDeviceGetAttribute(&maxNThread,cudaDevAttrMaxThreadsPerBlock,0);
     for (nThread=128; nThread>1; nThread/=2)
     {
@@ -355,17 +344,21 @@ void EvolveNGPU::Monte_Carlo_Step_GPU(float &ang_var, gsl_rng * r) {
     char *surfaceNames=(char*)malloc(50*sizeof(char));//[nSurfaces][50];
     cudaMalloc(&d_surfaceNames, 50*sizeof(char));
     float *local_W=(float*) malloc(nSurfaces*sizeof(float));
+    float *local_easy=(float*) calloc(3*(nSurfaces>0?nSurfaces:1), sizeof(float));
+    // Per-site vector sent to the GPU: the surface normal by default, replaced
+    // by the easy axis for anchorings whose GPU kernel expects it.
+    float *ns_gpu=(float*) malloc(3*Nt*sizeof(float));
+    memcpy(ns_gpu, geometry->ns, 3*Nt*sizeof(float));
     for (int ii=0; ii<nSurfaces; ii++)
     {
-      int wScale=1;
-      if (params->neighbourKind==2)
-        wScale=4;
-      local_W[ii]=wScale*params->W[ii];
+      local_W[ii]=params->W[ii];
       sprintf(surfaceNames,"%s",geometry->surfaces[ii]->getName());
       cudaMemcpy(d_surfaceNames,surfaceNames, 50*sizeof(char),cudaMemcpyHostToDevice);
-    printf("%s\n",surfaceNames  );
       setSurfaces<<<1,1>>>(Surface_Potential,nSurfaces,d_surfaceNames,ii);
-      if (strcasecmp(surfaceNames,"Rapine Papoular Anchoring")*strcasecmp(surfaceNames,"Rapine Papoular Anchoring GHRL")==0) 
+      if (params->theta_s.count(ii) && params->phi_s.count(ii))
+        Anchoring::lab_axis(params->theta_s[ii], params->phi_s[ii], &local_easy[3*ii]);
+      // LL-form rp kernel reads the easy axis from the per-site vector; rp_ghrl keeps the normal there.
+      if (strcasecmp(surfaceNames,"Rapini-Papoular Anchoring")==0) 
       {
         for (int i=0; i<params->Nx; i++)
         {
@@ -375,43 +368,44 @@ void EvolveNGPU::Monte_Carlo_Step_GPU(float &ang_var, gsl_rng * r) {
             {
               if(pti(i,j,k)==ii+2)
               {
-                geometry->ns[(i+Nx*(j+Ny*k))*3+0]=sinf(params->theta_s[ii]*M_PI/180)*cosf(params->phi_s[ii]*M_PI/180);
-                geometry->ns[(i+Nx*(j+Ny*k))*3+1]=sinf(params->theta_s[ii]*M_PI/180)*sinf(params->phi_s[ii]*M_PI/180);
-                geometry->ns[(i+Nx*(j+Ny*k))*3+2]=cosf(params->theta_s[ii]*M_PI/180);
+                ns_gpu[(i+Nx*(j+Ny*k))*3+0]=sinf(params->theta_s[ii]*M_PI/180)*cosf(params->phi_s[ii]*M_PI/180);
+                ns_gpu[(i+Nx*(j+Ny*k))*3+1]=sinf(params->theta_s[ii]*M_PI/180)*sinf(params->phi_s[ii]*M_PI/180);
+                ns_gpu[(i+Nx*(j+Ny*k))*3+2]=cosf(params->theta_s[ii]*M_PI/180);
               }
             }
           }
         }
       }
-    }
-    cudaFree(d_surfaceNames);
-    // Keep these allocations for the lifetime of the EvolveNGPU object.
-    if (!d_ns_buf) CUDA_CHECK(cudaMalloc(&d_ns_buf, 3*Nt*sizeof(float)));
-    if (!d_W_buf)  CUDA_CHECK(cudaMalloc(&d_W_buf,  nSurfaces*sizeof(float)));
-
-    CUDA_CHECK(cudaMemcpy(d_ns_buf, geometry->ns, 3*Nt*sizeof(float), cudaMemcpyHostToDevice));
-    CUDA_CHECK(cudaMemcpy(d_W_buf,  local_W,      nSurfaces*sizeof(float), cudaMemcpyHostToDevice));
-    passGPUns<<<1,1>>>(d_ns_buf, d_W_buf);
-    CUDA_CHECK(cudaGetLastError());
-    free(local_W); 
-    {
-      redSteps2=1;
-      redSteps=Nt;
-      nRed=0;
-      while (true) {
-        if(redSteps<maxNThread) {
-          break;
+      RP_Tangent_Anchoring *rpt=dynamic_cast<RP_Tangent_Anchoring*>(geometry->surfaces[ii]);
+      if (rpt)
+      {
+        int nSingular=0;
+        for (int site=0; site<Nt; site++)
+        {
+          if (pt[site]!=ii+2) continue;
+          if (!rpt->easy_axis(&geometry->ns[site*3], &ns_gpu[site*3])) nSingular++;
         }
-        redSteps2*=2;
-        redSteps=redSteps/2+((redSteps%2==0)?0:1);
-        nRed++;
+        if (nSingular>0)
+          printf("rp_tangent surface %d: %d site(s) with normal parallel to the reference axis (no anchoring there).\n", ii, nSingular);
       }
     }
-    setupGPU=false; 
+    float *h_W, *h_easy;
+    cudaFree(d_surfaceNames);
+    cudaMalloc(&h_easy, 3*(nSurfaces>0?nSurfaces:1)*sizeof(float));
+    cudaMemcpy(h_easy, local_easy, 3*(nSurfaces>0?nSurfaces:1)*sizeof(float), cudaMemcpyHostToDevice);
+    free(local_easy);
+    cudaMalloc(&ns, 3*Nt*sizeof(float));
+    cudaMalloc(&h_W, nSurfaces*sizeof(float));
+      cudaMemcpy(ns,ns_gpu, 3*Nt*sizeof(float),cudaMemcpyHostToDevice);
+    free(ns_gpu);
+      cudaMemcpy(h_W,local_W, nSurfaces*sizeof(float),cudaMemcpyHostToDevice);
+      passGPUns<<<1,1>>>(ns,h_W,h_easy);
+    free(local_W); 
+    cudaMalloc(&d_accTmp, ((Nt+maxNThread-1)/maxNThread)*sizeof(unsigned int));
+    setupGPU=false;
   }
   
   unsigned int acceptance;
-  static unsigned int *acc=(unsigned int *)malloc(Nt*sizeof(unsigned int ));
   static int thr = nThread;
   static int blk = (tick.x*tick.y*tick.z)/thr+((tick.x*tick.y*tick.z)%thr?1:0);
 
@@ -422,7 +416,7 @@ void EvolveNGPU::Monte_Carlo_Step_GPU(float &ang_var, gsl_rng * r) {
     for(int di=0; di<(2); di++) {
       for(int dj=0; dj<(2); dj++) {
         for(int dk=0; dk<(2); dk++) {
-          callMCGPU<<<blk,thr>>>(tick, di, dj, dk, d_ni, d_pt, d_T, ang_var, d_rngStates, d_acc, d_params);
+          callMCGPU<<<blk,thr>>>(this, tick, di, dj, dk, d_ni, d_pt, d_T, ang_var, d_rngStates, d_acc, d_params);
       }
     }
   }
@@ -430,25 +424,13 @@ void EvolveNGPU::Monte_Carlo_Step_GPU(float &ang_var, gsl_rng * r) {
   if (cudaGetLastError()!=cudaSuccess) {
     printf("error in MC Step\n"); exit(20);
   }
-    reduce_sum<<<redSteps2,redSteps,redSteps*sizeof(int)>>>(d_acc,d_acc,Nt);
-    int stepsToGo=redSteps2;
-    while (stepsToGo>1) {
-      int thisStep=stepsToGo;
-      for (int ii=maxNThread; ii>1; ii>>=1) {
-        if (ii<=stepsToGo) {
-          thisStep=ii;
-          stepsToGo/=ii;
-          break;
-        }
-      }
-      reduce_sum<<<stepsToGo,thisStep,thisStep*sizeof(int)>>>(d_acc,d_acc,Nt); 
-    }
+    unsigned int *d_accSum=reduce_to_one(d_acc, d_accTmp, Nt, maxNThread);
     cudaDeviceSynchronize();
-    cudaMemcpy( &acceptance, d_acc, sizeof(unsigned int), cudaMemcpyDeviceToHost);
-   if (1.0*acceptance/vallid<0.5) {
+    cudaMemcpy( &acceptance, d_accSum, sizeof(unsigned int), cudaMemcpyDeviceToHost);
+   if (1.0*acceptance/nValid<0.5) {
       ang_var*=0.99;
       if(ang_var<0.01) ang_var=0.01;
-   }else if (1.0*acceptance/vallid>0.5) {
+   }else if (1.0*acceptance/nValid>0.5) {
       ang_var/=0.99;
       if(ang_var > 1.0) {ang_var-=0.5;}
    }
@@ -458,63 +440,39 @@ void EvolveNGPU::Monte_Carlo_Step_GPU(float &ang_var, gsl_rng * r) {
 }
 
 float EvolveNGPU::energy_calculator_GPU() {
-  static int redSteps, redSteps2, nBlocks, vallid=0;
-  static float *d_eLat;
+  // The static variables below are set up on the first call and reused: McLics runs one simulation per process.
+  static int nBlocks, nValid=0;
+  static float *d_eLat, *d_eTmp;
   static int Nt=params->Nx*params->Ny*params->Nz;
   static bool setUp=true;
   static int maxNThread;
   if(setUp) {
     //Memory Allocation
-    CUDA_CHECK(cudaMalloc(&d_eLat, Nt*sizeof(float)));
+    cudaMallocManaged(&d_eLat,Nt*sizeof(float));
     for (int ii=0; ii<Nt; ii++)
-      vallid+=pt[ii]?1:0;
+      nValid+=pt[ii]?1:0;
     cudaDeviceGetAttribute(&maxNThread,cudaDevAttrMaxThreadsPerBlock,0);
+    cudaMallocManaged(&d_eTmp,((Nt+maxNThread-1)/maxNThread)*sizeof(float));
     nBlocks=Nt/32+(Nt%32?1:0);
-    redSteps2=1;
-    redSteps=Nt;
-    while (true) {
-      if(redSteps<maxNThread) {
-        break;
-      }
-      redSteps2*=maxNThread;
-      redSteps=redSteps/maxNThread+((redSteps%maxNThread==0)?0:1);
-    }
     setUp=false;
   }
-   CUDA_CHECK(cudaGetLastError());
+   cudaDeviceSynchronize();
+   if (cudaGetLastError()!=cudaSuccess) {
+     printf("error in cuda, setup\n"); exit(20);
+   }
   
    get_Energy<<<nBlocks,32>>>(d_ni, d_pt, d_params, d_eLat);
-   CUDA_CHECK(cudaGetLastError());
-   CUDA_CHECK(cudaDeviceSynchronize());
-
-   reduce_sum<<<redSteps2,redSteps,redSteps*sizeof(float)>>>(d_eLat,d_eLat,Nt);
-   for (int ii=redSteps2; ii>1; ii/=maxNThread) {
-     reduce_sum<<<ii/maxNThread?ii/maxNThread:1,maxNThread,maxNThread*sizeof(float)>>>(d_eLat,d_eLat,Nt); 
+   cudaDeviceSynchronize();
+   
+   cudaError_t status=cudaGetLastError();
+   if (status!=cudaSuccess) {
+     printf("error in cuda, energy %s\n",cudaGetErrorName(status)); exit(20);
    }
-   CUDA_CHECK(cudaGetLastError());
-   CUDA_CHECK(cudaDeviceSynchronize());
-   float Ehost = 0.0f;
-   CUDA_CHECK(cudaMemcpy(&Ehost, d_eLat, sizeof(float), cudaMemcpyDeviceToHost));
-   return Ehost / vallid;
-}
-
-EvolveNGPU::~EvolveNGPU() {
-  // Free device allocations we own. Safe even if nullptr.
-  if (d_rngStates) CUDA_CHECK(cudaFree(d_rngStates));
-  if (d_ni)        CUDA_CHECK(cudaFree(d_ni));
-  if (d_pt)        CUDA_CHECK(cudaFree(d_pt));
-  if (d_T)         CUDA_CHECK(cudaFree(d_T));
-  if (d_params)    CUDA_CHECK(cudaFree(d_params));
-  if (d_acc)       CUDA_CHECK(cudaFree(d_acc));
-  if (d_ns_buf)    CUDA_CHECK(cudaFree(d_ns_buf));
-  if (d_W_buf)     CUDA_CHECK(cudaFree(d_W_buf));
-
-  d_rngStates = 0;
-  d_ni = 0;
-  d_pt = 0;
-  d_T = 0;
-  d_params = 0;
-  d_acc = 0;
-  d_ns_buf = 0;
-  d_W_buf = 0;
+   cudaDeviceSynchronize();
+   float *d_eSum=reduce_to_one(d_eLat, d_eTmp, Nt, maxNThread);
+   if (cudaGetLastError()!=cudaSuccess) {
+     printf("error in cuda, reduce\n"); exit(20);
+   }
+   cudaDeviceSynchronize();
+   return d_eSum[0]/nValid;
 }

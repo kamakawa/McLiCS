@@ -69,6 +69,10 @@ function main() {
   // copia renderer e backend
   copyDir(rendererDist, outRenderer);
   copyDir(backendSource, outBackend);
+  // O simulador é GPL-3.0: a licença e os autores acompanham o executável
+  for (const name of ["LICENSE", "AUTHORS"]) {
+    fs.copyFileSync(path.join(repoRoot, "backend", name), path.join(outBackend, name));
+  }
 
   // valida renderer
   assertExists(path.join(outRenderer, "index.html"), "renderer index.html");

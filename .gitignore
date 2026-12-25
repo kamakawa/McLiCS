@@ -6,3 +6,7 @@ dist/
 *.exe
 .DS_Store
 backend/build/
+__pycache__/
+backend/tests/regression/out/
+# gerado por scripts/prepare-packaged-assets.js
+apps/desktop/main/resources/backend/

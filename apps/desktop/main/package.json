@@ -13,6 +13,7 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron .",
+    "test": "node --test test/backendParams.test.js",
 
     "build:renderer": "npm --prefix ../renderer run build",
 
@@ -45,6 +46,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "backendParams.js",
       "package.json",
       "build/icon.png",
       "node_modules/**/*"

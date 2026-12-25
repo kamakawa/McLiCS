@@ -185,34 +185,6 @@ const BASE_PARAMS = {
     },
   },
 
-  nk: {
-    category: "monteCarlo",
-    options: ["1"],
-    texts: {
-      en: {
-        short: "Neighbourhood kind.",
-        long: "The backend accepts only 1. This parameter is fixed by the application and is not editable by the user.",
-      },
-      "pt-BR": {
-        short: "Tipo de vizinhança.",
-        long: "O backend aceita apenas 1. Este parâmetro é fixado pela aplicação e não pode ser alterado pelo usuário.",
-      },
-      es: {
-        short: "Tipo de vecindad.",
-        long: "El backend acepta solo 1. Este parámetro queda fijado por la aplicación y no puede ser editado por el usuario.",},
-      fr: {
-        short: "Type de voisinage.",
-        long: "Le backend accepte uniquement 1. Ce paramètre est fixé par l’application et ne peut pas être modifié par l’utilisateur.",},
-      ja: {
-        short: "近傍タイプ。",
-        long: "バックエンドは 1 のみ受け付けます。このパラメータはアプリケーション側で固定されており、ユーザーは変更できません。",},
-      zh: {
-        short: "邻域类型。",
-        long: "后端仅接受 1。该参数由应用程序固定，用户不能修改。",
-      },
-    },
-  },
-
   Ti: {
     category: "temperature",
     options: [],
@@ -682,38 +654,37 @@ const BASE_PARAMS = {
     category: "anchoring",
     options: [
       "rp",
+      "rp_tangent",
       "fg",
       "homeotropic",
-      "strong",
       "rp_ghrl",
       "fg_ghrl",
       "homeotropic_ghrl",
-      "strong_ghrl",
     ],
     texts: {
       en: {
         short: "Surface anchoring type.",
-        long: "The backend accepts rp, fg, homeotropic, strong, rp_ghrl, fg_ghrl, homeotropic_ghrl and strong_ghrl.",
+        long: "The backend accepts rp, rp_tangent, fg, homeotropic, rp_ghrl, fg_ghrl and homeotropic_ghrl.",
       },
       "pt-BR": {
         short: "Tipo de ancoragem da superfície.",
-        long: "O backend aceita rp, fg, homeotropic, strong, rp_ghrl, fg_ghrl, homeotropic_ghrl e strong_ghrl.",
+        long: "O backend aceita rp, rp_tangent, fg, homeotropic, rp_ghrl, fg_ghrl e homeotropic_ghrl.",
       },
       es: {
         short: "Tipo de anclaje de la superficie.",
-        long: "El backend acepta rp, fg, homeotropic, strong, rp_ghrl, fg_ghrl, homeotropic_ghrl y strong_ghrl.",
+        long: "El backend acepta rp, rp_tangent, fg, homeotropic, rp_ghrl, fg_ghrl y homeotropic_ghrl.",
       },
       fr: {
         short: "Type d'ancrage de la surface.",
-        long: "Le backend accepte rp, fg, homeotropic, strong, rp_ghrl, fg_ghrl, homeotropic_ghrl et strong_ghrl.",
+        long: "Le backend accepte rp, rp_tangent, fg, homeotropic, rp_ghrl, fg_ghrl et homeotropic_ghrl.",
       },
       ja: {
         short: "表面アンカリングの種類。",
-        long: "バックエンドは rp、fg、homeotropic、strong、rp_ghrl、fg_ghrl、homeotropic_ghrl、strong_ghrl を受け付けます。",
+        long: "バックエンドは rp、rp_tangent、fg、homeotropic、rp_ghrl、fg_ghrl、homeotropic_ghrl を受け付けます。",
       },
       zh: {
         short: "表面锚定类型。",
-        long: "后端接受 rp、fg、homeotropic、strong、rp_ghrl、fg_ghrl、homeotropic_ghrl 和 strong_ghrl。",
+        long: "后端接受 rp、rp_tangent、fg、homeotropic、rp_ghrl、fg_ghrl 和 homeotropic_ghrl。",
       },
     },
   },
@@ -755,27 +726,27 @@ const BASE_PARAMS = {
     texts: {
       en: {
         short: "Surface azimuthal angle.",
-        long: "Required for rp, strong, rp_ghrl and strong_ghrl. Must be numeric.",
+        long: "Required for rp, rp_tangent and rp_ghrl. Must be numeric.",
       },
       "pt-BR": {
         short: "Ângulo azimutal da superfície.",
-        long: "Obrigatório para rp, strong, rp_ghrl e strong_ghrl. Deve ser numérico.",
+        long: "Obrigatório para rp, rp_tangent e rp_ghrl. Deve ser numérico.",
       },
       es: {
         short: "Ángulo azimutal de la superficie.",
-        long: "Obligatorio para rp, strong, rp_ghrl y strong_ghrl. Debe ser numérico.",
+        long: "Obligatorio para rp, rp_tangent y rp_ghrl. Debe ser numérico.",
       },
       fr: {
         short: "Angle azimutal de la surface.",
-        long: "Obligatoire pour rp, strong, rp_ghrl et strong_ghrl. Doit être numérique.",
+        long: "Obligatoire pour rp, rp_tangent et rp_ghrl. Doit être numérique.",
       },
       ja: {
         short: "表面の方位角。",
-        long: "rp、strong、rp_ghrl、strong_ghrl では必須です。数値である必要があります。",
+        long: "rp、rp_tangent、rp_ghrl では必須です。数値である必要があります。",
       },
       zh: {
         short: "表面方位角。",
-        long: "对于 rp、strong、rp_ghrl 和 strong_ghrl 为必填项。必须为数值。",
+        long: "对于 rp、rp_tangent 和 rp_ghrl 为必填项。必须为数值。",
       },
     },
   },
@@ -786,27 +757,27 @@ const BASE_PARAMS = {
     texts: {
       en: {
         short: "Surface polar angle.",
-        long: "Required for rp, strong, rp_ghrl and strong_ghrl. Must be numeric.",
+        long: "Required for rp, rp_tangent and rp_ghrl. Must be numeric.",
       },
       "pt-BR": {
         short: "Ângulo polar da superfície.",
-        long: "Obrigatório para rp, strong, rp_ghrl e strong_ghrl. Deve ser numérico.",
+        long: "Obrigatório para rp, rp_tangent e rp_ghrl. Deve ser numérico.",
       },
       es: {
         short: "Ángulo polar de la superficie.",
-        long: "Obligatorio para rp, strong, rp_ghrl y strong_ghrl. Debe ser numérico.",
+        long: "Obligatorio para rp, rp_tangent y rp_ghrl. Debe ser numérico.",
       },
       fr: {
         short: "Angle polaire de la surface.",
-        long: "Obligatoire pour rp, strong, rp_ghrl et strong_ghrl. Doit être numérique.",
+        long: "Obligatoire pour rp, rp_tangent et rp_ghrl. Doit être numérique.",
       },
       ja: {
         short: "表面の極角。",
-        long: "rp、strong、rp_ghrl、strong_ghrl では必須です。数値である必要があります。",
+        long: "rp、rp_tangent、rp_ghrl では必須です。数値である必要があります。",
       },
       zh: {
         short: "表面极角。",
-        long: "对于 rp、strong、rp_ghrl 和 strong_ghrl 为必填项。必须为数值。",
+        long: "对于 rp、rp_tangent 和 rp_ghrl 为必填项。必须为数值。",
       },
     },
   },

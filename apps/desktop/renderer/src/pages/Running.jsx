@@ -24,7 +24,7 @@ export default function Running() {
   const [plane, setPlane] = useState("z");
 
   const boxRef = useRef(null);
-  const hasFailedRef = useRef(false);
+  const doneRef = useRef(false);
   const startedAt = useMemo(() => Date.now(), []);
 
   const cancel = async () => {
@@ -46,7 +46,7 @@ export default function Running() {
   }, [startedAt]);
 
   const status = useMemo(() => {
-    if (lines.some((l) => l.includes("=== starting simulation ===") || l.includes("Starting McLiCS"))) {
+    if (lines.some((l) => l.includes("McLics - Monte Carlo"))) {
       return "running";
     }
     if (lines.some((l) => l.includes("compilation") || l.includes("make:"))) {
@@ -136,30 +136,6 @@ export default function Running() {
       for (const p of parts) {
         if (!p) continue;
 
-        const lower = p.toLowerCase();
-
-        if (
-          !hasFailedRef.current &&
-          (
-            lower.includes("error") ||
-            lower.includes("failed") ||
-            lower.includes("no device") ||
-            lower.includes("not found")
-          )
-        ) {
-          hasFailedRef.current = true;
-
-          alert(
-            lang?.startsWith("pt")
-              ? "Erro ao executar na GPU. Verifique se sua placa suporta CUDA (NVIDIA)."
-              : "GPU execution failed. Make sure your system supports CUDA (NVIDIA GPU)."
-          );
-
-          nav("/setup", { state: { params: setupParams } });
-
-          return prev;
-        }
-
         next.push(p);
       }
 
@@ -169,6 +145,9 @@ export default function Running() {
 
   const handleDone = (msg) => {
     if (runId && msg?.id !== runId) return;
+    // O fim pode chegar pelo evento e pela consulta de status; trata uma vez só
+    if (doneRef.current) return;
+    doneRef.current = true;
 
     const failed = !msg?.canceled && (Number(msg?.code) !== 0 || msg?.error);
 
@@ -183,17 +162,6 @@ export default function Running() {
         lang?.startsWith("pt")
           ? `A simulação falhou.\n\n${failureText}`
           : `The simulation failed.\n\n${failureText}`
-      );
-
-      nav("/setup", { state: { params: setupParams } });
-      return;
-    }
-
-    if (msg?.error && String(msg.error).toLowerCase().includes("cuda")) {
-      alert(
-        lang?.startsWith("pt")
-          ? "Erro na GPU detectado. Seu sistema pode não suportar CUDA."
-          : "GPU error detected. Your system may not support CUDA."
       );
 
       nav("/setup", { state: { params: setupParams } });

@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, shell, dialog } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const { spawn, spawnSync } = require("child_process");
+const { parseParamText, prepareParamText } = require("./backendParams");
 
 let mainWindow = null;
 let running = null;
@@ -230,7 +231,7 @@ ipcMain.handle("open-recent-project", async (_e, { filePath }) => {
     }
 
     const text = fs.readFileSync(filePath, "utf8");
-    const params = parseParamText(text);
+    const params = parseParamText(text, path.dirname(filePath));
     const recents = touchRecent(filePath);
 
     return {
@@ -248,91 +249,6 @@ ipcMain.handle("open-recent-project", async (_e, { filePath }) => {
     };
   }
 });
-/* ================= PARAM FILE PARSER ================= */
-
-function defaultParams() {
-  return {
-    Nx: "20",
-    Ny: "20",
-    Nz: "10",
-    MCS: "1000",
-    MCT: "20000",
-    potential: "ghrl",
-    Ti: "0.3",
-    Tf: "0.1",
-    dT: "-0.05",
-    p0: "0",
-    fn: "2",
-    nk: "1",
-    k11: "1",
-    k22: "1.0",
-    k33: "1",
-    ic: "random",
-    evol: "thermal",
-    geometry: "slab",
-    boundary_file: "",
-    xbound: "periodic",
-    ybound: "periodic",
-    zbound: "periodic",
-    anchoring: [],
-  };
-}
-
-function parseParamText(text) {
-  const params = defaultParams();
-  const lines = String(text || "").replace(/\r/g, "").split("\n");
-
-  const anchoringMap = new Map();
-
-  for (const raw of lines) {
-    const line = raw.trim();
-    if (!line || line.startsWith("#")) continue;
-
-    const parts = line.split(/\s+/);
-    const key = parts[0];
-
-    if (!key) continue;
-
-    // Anchoring format:
-    // anchoring_type 0 homeotropic
-    // W 0 1
-    // phi_s 0 0
-    // theta_s 0 90
-    if (key === "anchoring_type" && parts.length >= 3) {
-      const idx = Number(parts[1]);
-      const type = parts.slice(2).join(" ");
-      if (!Number.isNaN(idx)) {
-        const cur = anchoringMap.get(idx) || { id: idx, type: "", W: "", phi_s: "", theta_s: "" };
-        cur.type = type;
-        anchoringMap.set(idx, cur);
-      }
-      continue;
-    }
-
-    if ((key === "W" || key === "phi_s" || key === "theta_s") && parts.length >= 3) {
-      const idx = Number(parts[1]);
-      const val = parts.slice(2).join(" ");
-      if (!Number.isNaN(idx)) {
-        const cur = anchoringMap.get(idx) || { id: idx, type: "", W: "", phi_s: "", theta_s: "" };
-        cur[key] = val;
-        anchoringMap.set(idx, cur);
-      }
-      continue;
-    }
-
-    const value = parts.slice(1).join(" ");
-    if (value === "") continue;
-
-    if (key in params) {
-      params[key] = value;
-    }
-  }
-
-  params.anchoring = Array.from(anchoringMap.values()).sort((a, b) => a.id - b.id);
-  params.nk = "1";
-  return params;
-}
-
 /* ================= PARAM FILE DIALOGS ================= */
 
 ipcMain.handle("open-param-file", async () => {
@@ -351,7 +267,7 @@ ipcMain.handle("open-param-file", async () => {
 
   const filePath = result.filePaths[0];
   const text = fs.readFileSync(filePath, "utf8");
-  const params = parseParamText(text);
+  const params = parseParamText(text, path.dirname(filePath));
   const recents = touchRecent(filePath);
 
   return {
@@ -611,7 +527,6 @@ ipcMain.handle("run-sim", async (_event, { mode, paramText }) => {
   ensureDir(workdir);
 
   const paramPath = path.join(workdir, "param.txt");
-  fs.writeFileSync(paramPath, String(paramText || ""), "utf8");
 
   const backend = backendDir();
   const exePath = path.join(backend, backendBinaryName(mode));
@@ -639,6 +554,13 @@ ipcMain.handle("run-sim", async (_event, { mode, paramText }) => {
       const msg = "O modo GPU ainda não é suportado no Windows. Use o modo CPU.";
       finishRun({ code: -1, error: msg, stage: "platform" });
       throw new Error(msg);
+    }
+
+    try {
+      fs.writeFileSync(paramPath, prepareParamText(paramText, { mode, workdir }), "utf8");
+    } catch (e) {
+      finishRun({ code: -1, error: e.message, stage: "params" });
+      throw e;
     }
 
     if (!app.isPackaged) {
@@ -710,10 +632,17 @@ ipcMain.handle("run-sim", async (_event, { mode, paramText }) => {
       mode,
       canceled: false,
       lastError: "",
+      lastOutput: "",
     };
 
     child.stdout.on("data", (d) => {
-      send("sim-log", { id, type: "stdout", data: d.toString() });
+      const text = d.toString();
+
+      if (running?.id === id) {
+        running.lastOutput = `${running.lastOutput || ""}${text}`.slice(-1200);
+      }
+
+      send("sim-log", { id, type: "stdout", data: text });
     });
 
     child.stderr.on("data", (d) => {
@@ -728,7 +657,8 @@ ipcMain.handle("run-sim", async (_event, { mode, paramText }) => {
 
     child.on("close", (code, signal) => {
       const wasCanceled = !!running?.canceled;
-      const stderrTail = (running?.lastError || "").trim();
+      // Alguns erros de ancoragem saem no stdout do simulador
+      const errorText = (running?.lastError || "").trim() || (running?.lastOutput || "").trim();
 
       finishRun({
         code,
@@ -737,7 +667,7 @@ ipcMain.handle("run-sim", async (_event, { mode, paramText }) => {
         error:
           Number(code) === 0 || wasCanceled
             ? ""
-            : stderrTail || `Backend exited with code ${code}.`,
+            : errorText || `Backend exited with code ${code}.`,
       });
     });
 

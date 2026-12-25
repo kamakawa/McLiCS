@@ -1279,7 +1279,7 @@ function isPoDat(selected, table) {
   if (!selected.toLowerCase().includes("po.dat")) return false;
 
   const hs = (table.headers || []).map(normName);
-  const hasT = hs.includes("t");
+  const hasT = hs.includes("t") || hs.includes("field"); // modo electric: campo no lugar de T
   const hasS = hs.includes("s");
   const hasE = hs.includes("e");
   const hasVarS = hs.includes("vars") || hs.includes("varse") || hs.includes("varsigma");
@@ -1301,7 +1301,7 @@ function pickPoColumns(table) {
     return fallback;
   };
 
-  const t = idx(["t"], 0);
+  const t = idx(["t", "field"], 0);
   const s = idx(["s"], 1);
   const varS = idx(["vars", "varse"], 2);
   const e = idx(["e"], 3);
