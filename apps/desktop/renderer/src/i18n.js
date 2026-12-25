@@ -1,3 +1,5 @@
+import { EXTRA, EXTRA_LANGS } from "./i18nExtra.js";
+
 export const LANG_OPTIONS = [
   { value: "en", label: "EN", flag: "us" },
   { value: "pt-BR", label: "PT-BR", flag: "br" },
@@ -69,7 +71,6 @@ const dict = {
     addAnchoring: "+ Add Anchoring",
     runSimulation: "Run simulation",
     runSimulationSub: "CPU: make CPU → mc_sim_cpu • GPU: make → mc_sim",
-    extraParamsKept: "Kept from the opened file (no field on this screen): {list}",
     gpuUnavailableWindows: "GPU mode is not available on Windows yet. Use Run CPU.",
     runCPU: "Run CPU",
     runGPU: "Run GPU",
@@ -100,7 +101,6 @@ const dict = {
     paramFile: "Param file",
     logFile: "Log file",
     console: "Console",
-    runningTip: "Tip: if the backend prints nothing during the loop, you can still inspect run.log.",
     noOutputYet: "No output yet",
     noOutputYetText:
       "This can happen if the simulation is still compiling, or if the backend is silent during execution.\nKeep this screen open — results will appear automatically when finished.",
@@ -292,7 +292,6 @@ const dict = {
     addAnchoring: "+ Adicionar Ancoragem",
     runSimulation: "Executar simulação",
     runSimulationSub: "CPU: make CPU → mc_sim_cpu • GPU: make → mc_sim",
-    extraParamsKept: "Mantidos do arquivo aberto (sem campo nesta tela): {list}",
     gpuUnavailableWindows: "O modo GPU ainda não está disponível no Windows. Use Executar CPU.",
     runCPU: "Executar CPU",
     runGPU: "Executar GPU",
@@ -323,7 +322,6 @@ const dict = {
     paramFile: "Arquivo de parâmetros",
     logFile: "Arquivo de log",
     console: "Console",
-    runningTip: "Dica: se o backend não imprimir nada durante o loop, você ainda pode inspecionar o run.log.",
     noOutputYet: "Ainda não há saída",
     noOutputYetText:
       "Isso pode acontecer se a simulação ainda estiver compilando ou se o backend ficar silencioso durante a execução.\nMantenha esta tela aberta — os resultados aparecerão automaticamente quando terminar.",
@@ -515,7 +513,6 @@ const dict = {
     addAnchoring: "+ Ajouter Ancrage",
     runSimulation: "Lancer la simulation",
     runSimulationSub: "CPU: make CPU → mc_sim_cpu • GPU: make → mc_sim",
-    extraParamsKept: "Conservés du fichier ouvert (sans champ sur cet écran) : {list}",
     gpuUnavailableWindows: "Le mode GPU n’est pas encore disponible sous Windows. Utilisez Exécuter CPU.",
     runCPU: "Exécuter CPU",
     runGPU: "Exécuter GPU",
@@ -548,7 +545,6 @@ const dict = {
     paramFile: "Fichier de paramètres",
     logFile: "Fichier de log",
     console: "Console",
-    runningTip: "Astuce : si le backend n’affiche rien pendant la boucle, vous pouvez quand même consulter run.log.",
     noOutputYet: "Pas encore de sortie",
     noOutputYetText:
       "Cela peut arriver si la simulation est en compilation ou si le backend est silencieux pendant l’exécution.\nGardez cet écran ouvert — les résultats apparaîtront automatiquement à la fin.",
@@ -739,7 +735,6 @@ const dict = {
     addAnchoring: "+ Añadir Anclaje",
     runSimulation: "Ejecutar simulación",
     runSimulationSub: "CPU: make CPU → mc_sim_cpu • GPU: make → mc_sim",
-    extraParamsKept: "Conservados del archivo abierto (sin campo en esta pantalla): {list}",
     gpuUnavailableWindows: "El modo GPU aún no está disponible en Windows. Usa Ejecutar CPU.",
     runCPU: "Ejecutar CPU",
     runGPU: "Ejecutar GPU",
@@ -770,7 +765,6 @@ const dict = {
     paramFile: "Archivo de parámetros",
     logFile: "Archivo de log",
     console: "Consola",
-    runningTip: "Consejo: si el backend no imprime nada durante el bucle, aún puedes inspeccionar run.log.",
     noOutputYet: "Aún no hay salida",
     noOutputYetText:
       "Esto puede pasar si la simulación todavía se está compilando o si el backend no imprime nada durante la ejecución.\nMantén esta pantalla abierta: los resultados aparecerán automáticamente al finalizar.",
@@ -962,7 +956,6 @@ const dict = {
     addAnchoring: "+ アンカリングを追加",
     runSimulation: "シミュレーション実行",
     runSimulationSub: "CPU: make CPU → mc_sim_cpu • GPU: make → mc_sim",
-    extraParamsKept: "開いたファイルから保持（この画面に項目なし）：{list}",
     gpuUnavailableWindows: "GPUモードはWindowsではまだ利用できません。CPU実行を使用してください。",
     runCPU: "CPU 実行",
     runGPU: "GPU 実行",
@@ -993,7 +986,6 @@ const dict = {
     paramFile: "パラメータファイル",
     logFile: "ログファイル",
     console: "コンソール",
-    runningTip: "ヒント: ループ中にバックエンドが何も出力しなくても、run.log を確認できます。",
     noOutputYet: "まだ出力がありません",
     noOutputYetText:
       "シミュレーションがまだコンパイル中であるか、実行中にバックエンドが無音の場合があります。\nこの画面を開いたままにしてください。完了すると結果が自動的に表示されます。",
@@ -1182,7 +1174,6 @@ const dict = {
     addAnchoring: "+ 添加锚定",
     runSimulation: "运行模拟",
     runSimulationSub: "CPU：make CPU → mc_sim_cpu • GPU：make → mc_sim",
-    extraParamsKept: "保留自打开的文件（此界面无对应字段）：{list}",
     gpuUnavailableWindows: "Windows 上暂不支持 GPU 模式，请使用 CPU 运行。",
     runCPU: "运行 CPU",
     runGPU: "运行 GPU",
@@ -1213,7 +1204,6 @@ const dict = {
     paramFile: "参数文件",
     logFile: "日志文件",
     console: "控制台",
-    runningTip: "提示：如果后端在循环中没有输出，你仍然可以查看 run.log。",
     noOutputYet: "还没有输出",
     noOutputYetText:
       "如果模拟仍在编译，或者后端在执行期间没有输出，就可能出现这种情况。\n请保持此页面打开——完成后结果会自动显示。",
@@ -1370,8 +1360,9 @@ const dict = {
 };
 
 export function translate(lang, key, vars = {}) {
-  const base = dict[normalizeLang(lang)] || dict.en;
-  const value = base[key] ?? dict.en[key] ?? key;
+  const code = normalizeLang(lang);
+  const base = dict[code] || dict.en;
+  const value = EXTRA[key]?.[EXTRA_LANGS.indexOf(code)] ?? base[key] ?? dict.en[key] ?? key;
 
   if (typeof value === "string") {
     return value.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? `{${k}}`));

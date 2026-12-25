@@ -2,7 +2,7 @@ const { app, BrowserWindow, ipcMain, shell, dialog } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const { spawn, spawnSync } = require("child_process");
-const { parseParamText, prepareParamText } = require("./backendParams");
+const { parseParamText, prepareParamText, inspectCsv } = require("./backendParams");
 
 let mainWindow = null;
 let running = null;
@@ -143,29 +143,6 @@ function safeInsideReal(parent, child) {
 
   const rel = path.relative(P, C);
   return !!rel && !rel.startsWith("..") && !path.isAbsolute(rel);
-}
-
-function pythonExec() {
-  // No Windows o executável "python3" geralmente não existe; o launcher "py" sim
-  return process.env.PYTHON || (IS_WINDOWS ? "py" : "python3");
-}
-
-function previewCacheDir(workdir) {
-  return path.join(workdir, ".mclics_previews");
-}
-
-function previewFilePath(workdir, relPath) {
-  const safe = path.basename(relPath).replace(/\.csv$/i, ".png");
-  return path.join(previewCacheDir(workdir), safe);
-}
-
-function renderScriptPath() {
-  if (app.isPackaged) {
-    return path.join(process.resourcesPath, "scripts", "render_director_preview.py");
-  }
-
-  // DEV (corrigido)
-  return path.join(__dirname, "resources", "scripts", "render_director_preview.py");
 }
 
 /* ================= RECENTS ================= */
@@ -362,8 +339,7 @@ ipcMain.handle("read-run-file", async (_e, { workdir, relPath, maxBytes = 2_000_
     );
   }
 
-  // A UI pode mandar caminhos com "/" ou "\" no início (ex.: "\.mclics_previews\x.png"
-  // no Windows); sem isso o path.resolve trataria o valor como raiz do disco.
+  // Sem isto o path.resolve trataria um "/" ou "\" inicial como raiz do disco.
   const cleanRel = String(relPath).replace(/^[\\/]+/, "");
   const abs = path.resolve(workdir, cleanRel);
 
@@ -384,14 +360,6 @@ ipcMain.handle("read-run-file", async (_e, { workdir, relPath, maxBytes = 2_000_
       const buf = Buffer.alloc(size);
       fs.readSync(fd, buf, 0, size, 0);
 
-      // se for imagem, retorna base64
-      if (/\.(png|jpg|jpeg)$/i.test(relPath)) {
-        return {
-          base64: buf.toString("base64"),
-          truncated: stat.size > limit,
-        };
-      }
-
       const truncated = stat.size > limit;
       let text = buf.toString("utf8");
 
@@ -405,70 +373,76 @@ ipcMain.handle("read-run-file", async (_e, { workdir, relPath, maxBytes = 2_000_
     }
 });
 
-ipcMain.handle("render-director-preview", async (_event, { workdir, relPath, lang, plane }) => {
+/* ================= PREVIOUS RUNS ================= */
+
+function countPoints(workdir) {
   try {
-    if (!workdir || !relPath) {
-      throw new Error("Missing workdir or relPath.");
-    }
-
-    const inputPath = path.join(workdir, relPath);
-    if (!fs.existsSync(inputPath)) {
-      throw new Error(`Input file not found: ${inputPath}`);
-    }
-
-    const outDir = previewCacheDir(workdir);
-    ensureDir(outDir);
-
-    // nome base
-    const safeName = path.basename(relPath).replace(/\.csv$/i, "");
-
-    // caminho padrão (compatível com UI)
-    const defaultOutput = previewFilePath(workdir, relPath);
-
-    // caminho alternativo (x, y, z)
-    const outputPathWithPlane = path.join(
-      previewCacheDir(workdir),
-      `${safeName}_${plane || "z"}.png`
-    );
-
-    // escolha final do arquivo
-    const finalOutput =
-      plane && plane !== "z" ? outputPathWithPlane : defaultOutput;
-
-    const script = renderScriptPath();
-
-    const inputStat = fs.statSync(inputPath);
-    const outputExists = fs.existsSync(finalOutput);
-
-    if (outputExists) {
-      const outputStat = fs.statSync(finalOutput);
-      if (outputStat.mtimeMs >= inputStat.mtimeMs) {
-        return { ok: true, imagePath: finalOutput };
-      }
-    }
-
-    const run = spawnSync(
-      pythonExec(),
-      [script, inputPath, finalOutput, plane || "z"],
-      {
-        encoding: "utf8",
-        cwd: workdir,
-      }
-    );
-
-    if (run.status !== 0) {
-      throw new Error(run.stderr || run.stdout || "Preview renderer failed.");
-    }
-
-    if (!fs.existsSync(finalOutput)) {
-      throw new Error("Preview image was not generated.");
-    }
-
-    return { ok: true, imagePath: finalOutput };
-
-  } catch (e) {
-    return { ok: false, error: String(e) };
+    const lines = fs.readFileSync(path.join(workdir, "po.dat"), "utf8").split("\n").filter((l) => l.trim());
+    return lines.filter((l) => /^\s*[-+.\d]/.test(l)).length;
+  } catch {
+    return 0;
   }
+}
+
+function readRunParams(workdir) {
+  try {
+    // A cópia de ic_file e boundary_file fica na própria pasta da execução.
+    return parseParamText(fs.readFileSync(path.join(workdir, "param.txt"), "utf8"), workdir);
+  } catch {
+    return null;
+  }
+}
+
+ipcMain.handle("list-runs", async () => {
+  const base = runsBaseDir();
+  if (!fs.existsSync(base)) return { runs: [] };
+
+  const runs = fs
+    .readdirSync(base, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && /^run_\d+$/.test(e.name))
+    .map((e) => {
+      const workdir = path.join(base, e.name);
+      return {
+        id: e.name.slice(4),
+        workdir,
+        startedAt: Number(e.name.slice(4)),
+        params: readRunParams(workdir),
+        points: countPoints(workdir),
+        running: running?.workdir === workdir,
+      };
+    })
+    .filter((r) => r.params)
+    .sort((a, b) => b.startedAt - a.startedAt);
+  return { runs };
+});
+
+ipcMain.handle("read-run-params", async (_e, { workdir }) => {
+  if (!workdir || !safeInsideReal(runsBaseDir(), workdir)) throw new Error("Invalid workdir (outside McLiCSRuns).");
+  return { params: readRunParams(workdir) };
+});
+
+/* ================= GEOMETRY / INITIAL CONDITION FILES ================= */
+
+ipcMain.handle("pick-csv-file", async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    properties: ["openFile"],
+    filters: [
+      { name: "CSV", extensions: ["csv"] },
+      { name: "All files", extensions: ["*"] },
+    ],
+  });
+  if (result.canceled || !result.filePaths?.length) return { canceled: true };
+  return { canceled: false, filePath: result.filePaths[0], info: inspectCsv(result.filePaths[0]) };
+});
+
+ipcMain.handle("inspect-csv", async (_e, { filePath }) => inspectCsv(String(filePath || "")));
+
+ipcMain.handle("write-geometry-file", async (_e, { name, text }) => {
+  const dir = path.join(runsBaseDir(), "geometries");
+  ensureDir(dir);
+  const filePath = path.join(dir, `${String(name).replace(/[^\w.-]/g, "_")}.csv`);
+  fs.writeFileSync(filePath, String(text || ""), "utf8");
+  return { filePath, info: inspectCsv(filePath) };
 });
 
 ipcMain.handle("open-run-folder", async (_e, { workdir }) => {
@@ -531,6 +505,16 @@ ipcMain.handle("run-sim", async (_event, { mode, paramText }) => {
   const backend = backendDir();
   const exePath = path.join(backend, backendBinaryName(mode));
 
+  // Tudo o que o simulador escreve também fica na pasta da execução.
+  const log = (type, data) => {
+    try {
+      fs.appendFileSync(path.join(workdir, "run.log"), data);
+    } catch {
+      // Sem o arquivo de log a simulação continua valendo.
+    }
+    send("sim-log", { id, type, data });
+  };
+
   const finishRun = (payload) => {
     const donePayload = {
       id,
@@ -581,8 +565,8 @@ ipcMain.handle("run-sim", async (_event, { mode, paramText }) => {
         encoding: "utf8",
       });
 
-      if (compile.stdout) send("sim-log", { id, type: "stdout", data: compile.stdout });
-      if (compile.stderr) send("sim-log", { id, type: "stderr", data: compile.stderr });
+      if (compile.stdout) log("stdout", compile.stdout);
+      if (compile.stderr) log("stderr", compile.stderr);
 
       if (compile.status !== 0) {
         const compileError = compile.stderr || compile.stdout || "Compilation failed.";
@@ -642,7 +626,7 @@ ipcMain.handle("run-sim", async (_event, { mode, paramText }) => {
         running.lastOutput = `${running.lastOutput || ""}${text}`.slice(-1200);
       }
 
-      send("sim-log", { id, type: "stdout", data: text });
+      log("stdout", text);
     });
 
     child.stderr.on("data", (d) => {
@@ -652,7 +636,7 @@ ipcMain.handle("run-sim", async (_event, { mode, paramText }) => {
         running.lastError = `${running.lastError || ""}${text}`.slice(-12000);
       }
 
-      send("sim-log", { id, type: "stderr", data: text });
+      log("stderr", text);
     });
 
     child.on("close", (code, signal) => {
@@ -711,7 +695,11 @@ ipcMain.handle("export-report-pdf", async (_event, payload) => {
   try {
     const {
       logoDataUrl = "",
-      paramText = "",
+      lang = "en",
+      labels = {},
+      cards = [],
+      insights = [],
+      paramGroups = [],
       notes = "",
       poPlots = [],
       poTable = null,
@@ -731,179 +719,12 @@ ipcMain.handle("export-report-pdf", async (_event, payload) => {
         .replaceAll("<", "&lt;")
         .replaceAll(">", "&gt;");
 
-    const fmt = (v, digits = 4) => {
-      const n = Number(v);
-      if (!Number.isFinite(n)) return "—";
-      const a = Math.abs(n);
-      if (a >= 1000 || (a > 0 && a < 0.001)) return n.toExponential(3);
-      return n.toFixed(digits).replace(/0+$/g, "").replace(/\.$/g, "");
-    };
-
-    const toNum = (v) => {
-      const n = Number(v);
-      return Number.isFinite(n) ? n : NaN;
-    };
-
-    const parseParamRows = (text) => {
-      return String(text || "")
-        .replace(/\r/g, "")
-        .split("\n")
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .filter((line) => !line.startsWith("#"))
-        .map((line) => {
-          const parts = line.split(/\s+/).filter(Boolean);
-          return {
-            key: parts[0] || "",
-            value: parts.slice(1).join(" "),
-          };
-        })
-        .filter((r) => r.key);
-    };
-
-    const groupParamRows = (rows) => {
-      const groups = {
-        "System Size": [],
-        "Monte Carlo": [],
-        "Temperature Schedule": [],
-        "Potential & Physics": [],
-        "Initialization & Evolution": [],
-        "Geometry & Boundaries": [],
-        "Anchoring": [],
-        "Other": [],
-      };
-
-      const mapGroup = (key) => {
-        if (["Nx", "Ny", "Nz"].includes(key)) return "System Size";
-        if (["MCS", "MCT", "fn", "nk", "first_file_number"].includes(key)) return "Monte Carlo";
-        if (["Ti", "Tf", "dT"].includes(key)) return "Temperature Schedule";
-        if (["potential", "p0", "p0_i", "k11", "k22", "k33"].includes(key)) return "Potential & Physics";
-        if (["ic", "ic_file", "phi_0", "theta_0", "evol"].includes(key)) return "Initialization & Evolution";
-        if (["geometry", "boundary_file", "xbound", "ybound", "zbound"].includes(key))
-          return "Geometry & Boundaries";
-        if (["anchoring_type", "W", "phi_s", "theta_s"].includes(key)) return "Anchoring";
-        return "Other";
-      };
-
-      for (const row of rows) {
-        groups[mapGroup(row.key)].push(row);
-      }
-
-      return Object.entries(groups).filter(([, items]) => items.length);
-    };
-
-    const buildSummaryFromPo = (poTable) => {
-      if (!poTable || !Array.isArray(poTable.rows) || !poTable.rows.length) return null;
-
-      const headers =
-        Array.isArray(poTable.headers) && poTable.headers.length
-          ? poTable.headers
-          : poTable.rows[0].map((_, i) => `col${i}`);
-
-      const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-
-      const hs = headers.map(norm);
-
-      const idx = (candidates, fallback) => {
-        for (const c of candidates) {
-          const i = hs.indexOf(c);
-          if (i >= 0) return i;
-        }
-        return fallback;
-      };
-
-      const tIdx = idx(["t"], 0);
-      const sIdx = idx(["s"], 1);
-      const varSIdx = idx(["vars", "varse"], 2);
-      const eIdx = idx(["e"], 3);
-      const varEIdx = idx(["vare"], 4);
-
-      const rows = poTable.rows
-        .map((r) => ({
-          T: toNum(r[tIdx]),
-          S: toNum(r[sIdx]),
-          varS: toNum(r[varSIdx]),
-          E: toNum(r[eIdx]),
-          varE: toNum(r[varEIdx]),
-        }))
-        .filter((r) => Number.isFinite(r.T) && Number.isFinite(r.S) && Number.isFinite(r.E))
-        .sort((a, b) => a.T - b.T);
-
-      if (!rows.length) return null;
-
-      const avg = (arr) => arr.reduce((acc, v) => acc + v, 0) / arr.length;
-
-      const Ts = rows.map((r) => r.T);
-      const Ss = rows.map((r) => r.S);
-      const Es = rows.map((r) => r.E);
-
-      const sMean = avg(Ss);
-      const eMean = avg(Es);
-
-      let maxSRow = rows[0];
-      let minSRow = rows[0];
-      let minERow = rows[0];
-      let maxERow = rows[0];
-
-      for (const r of rows) {
-        if (r.S > maxSRow.S) maxSRow = r;
-        if (r.S < minSRow.S) minSRow = r;
-        if (r.E < minERow.E) minERow = r;
-        if (r.E > maxERow.E) maxERow = r;
-      }
-
-      let strongestDeltaS = null;
-      for (let i = 1; i < rows.length; i++) {
-        const prev = rows[i - 1];
-        const curr = rows[i];
-        const dS = Math.abs(curr.S - prev.S);
-        if (!strongestDeltaS || dS > strongestDeltaS.delta) {
-          strongestDeltaS = {
-            delta: dS,
-            fromT: prev.T,
-            toT: curr.T,
-          };
-        }
-      }
-
-      const trendS =
-        rows[rows.length - 1].S > rows[0].S
-          ? "The order parameter increases as temperature changes across the scanned range."
-          : "The order parameter decreases as temperature changes across the scanned range.";
-
-      const trendE =
-        rows[rows.length - 1].E < rows[0].E
-          ? "The mean energy becomes more negative across the scanned range."
-          : "The mean energy increases across the scanned range.";
-
-      let transitionText = "";
-      if (strongestDeltaS) {
-        transitionText = `The strongest variation in S occurs between T = ${fmt(
-          strongestDeltaS.fromT
-        )} and T = ${fmt(strongestDeltaS.toT)}, suggesting a relevant structural change in this interval.`;
-      }
-
-      return {
-        sampleCount: rows.length,
-        tMin: Math.min(...Ts),
-        tMax: Math.max(...Ts),
-        sMean,
-        eMean,
-        maxSRow,
-        minSRow,
-        minERow,
-        maxERow,
-        strongestDeltaS,
-        interpretation: [trendS, trendE, transitionText].filter(Boolean),
-      };
-    };
-
     const notesTrimmed = String(notes || "").trim();
     const showNotes = notesTrimmed.length > 0;
 
-    const paramRows = parseParamRows(paramText);
-    const groupedParams = groupParamRows(paramRows);
-    const summary = buildSummaryFromPo(poTable);
+    // Todos os textos chegam prontos da tela, no idioma dela.
+    const L = (key) => esc(labels[key] || "");
+    const sectionHeader = (title) => `<div class="section-header"><div class="h2">${title}</div></div>`;
 
     const plotsHtml = Array.isArray(poPlots)
       ? poPlots
@@ -911,12 +732,7 @@ ipcMain.handle("export-report-pdf", async (_event, payload) => {
           .map(
             (p) => `
               <div class="section keep-together">
-                <div class="section-header">
-                  <div>
-                    <div class="section-kicker">Visualization</div>
-                    <div class="h2">${esc(p.title || "Plot")}</div>
-                  </div>
-                </div>
+                ${sectionHeader(esc(p.title))}
                 <div class="plot">
                   <img src="${p.dataUrl}" />
                 </div>
@@ -926,66 +742,28 @@ ipcMain.handle("export-report-pdf", async (_event, payload) => {
           .join("")
       : "";
 
-    const summaryHtml = summary
+    const summaryHtml = cards.length
       ? `
         <div class="section keep-together">
-          <div class="section-header">
-            <div>
-              <div class="section-kicker">Executive Summary</div>
-              <div class="h2">Key results extracted from po.dat</div>
-            </div>
-          </div>
-
+          ${sectionHeader(L("summary"))}
           <div class="summary-grid">
-            <div class="metric-card">
-              <div class="metric-label">Temperature range</div>
-              <div class="metric-value">${esc(fmt(summary.tMin))} → ${esc(fmt(summary.tMax))}</div>
-            </div>
-
-            <div class="metric-card">
-              <div class="metric-label">Samples</div>
-              <div class="metric-value">${esc(summary.sampleCount)}</div>
-            </div>
-
-            <div class="metric-card">
-              <div class="metric-label">Mean order parameter ⟨S⟩</div>
-              <div class="metric-value">${esc(fmt(summary.sMean, 5))}</div>
-            </div>
-
-            <div class="metric-card">
-              <div class="metric-label">Mean energy ⟨E⟩</div>
-              <div class="metric-value">${esc(fmt(summary.eMean, 5))}</div>
-            </div>
-
-            <div class="metric-card">
-              <div class="metric-label">Maximum S</div>
-              <div class="metric-value">${esc(fmt(summary.maxSRow.S, 5))}</div>
-              <div class="metric-sub">at T = ${esc(fmt(summary.maxSRow.T))}</div>
-            </div>
-
-            <div class="metric-card">
-              <div class="metric-label">Minimum E</div>
-              <div class="metric-value">${esc(fmt(summary.minERow.E, 5))}</div>
-              <div class="metric-sub">at T = ${esc(fmt(summary.minERow.T))}</div>
-            </div>
-
-            <div class="metric-card">
-              <div class="metric-label">Minimum S</div>
-              <div class="metric-value">${esc(fmt(summary.minSRow.S, 5))}</div>
-              <div class="metric-sub">at T = ${esc(fmt(summary.minSRow.T))}</div>
-            </div>
-
-            <div class="metric-card">
-              <div class="metric-label">Maximum E</div>
-              <div class="metric-value">${esc(fmt(summary.maxERow.E, 5))}</div>
-              <div class="metric-sub">at T = ${esc(fmt(summary.maxERow.T))}</div>
-            </div>
+            ${cards
+              .map(
+                (c) => `
+                  <div class="metric-card">
+                    <div class="metric-label">${esc(c.label)}</div>
+                    <div class="metric-value">${esc(c.value)}</div>
+                    ${c.sub ? `<div class="metric-sub">${esc(c.sub)}</div>` : ""}
+                  </div>
+                `
+              )
+              .join("")}
           </div>
-
-          <div class="insight-box">
-            <div class="insight-title">Automatic interpretation</div>
-            ${summary.interpretation.map((line) => `<p>${esc(line)}</p>`).join("")}
-          </div>
+          ${
+            insights.length
+              ? `<div class="insight-box">${insights.map((line) => `<p>${esc(line)}</p>`).join("")}</div>`
+              : ""
+          }
         </div>
       `
       : "";
@@ -993,35 +771,25 @@ ipcMain.handle("export-report-pdf", async (_event, payload) => {
     const notesHtml = showNotes
       ? `
         <div class="section keep-together">
-          <div class="section-header">
-            <div>
-              <div class="section-kicker">Research Notes</div>
-              <div class="h2">User observations</div>
-            </div>
-          </div>
+          ${sectionHeader(L("notes"))}
           <pre>${esc(notesTrimmed)}</pre>
         </div>
       `
       : "";
 
-    const paramsHtml = groupedParams.length
+    const paramsHtml = paramGroups.length
       ? `
         <div class="section">
-          <div class="section-header">
-            <div>
-              <div class="section-kicker">Configuration</div>
-              <div class="h2">Simulation parameters</div>
-            </div>
-          </div>
+          ${sectionHeader(L("params"))}
 
           <div class="param-groups">
-            ${groupedParams
+            ${paramGroups
               .map(
-                ([groupName, items]) => `
+                ({ title, rows }) => `
                   <div class="param-card keep-together">
-                    <div class="param-card-title">${esc(groupName)}</div>
+                    <div class="param-card-title">${esc(title)}</div>
                     <div class="param-list">
-                      ${items
+                      ${rows
                         .map(
                           (row) => `
                             <div class="param-row">
@@ -1054,16 +822,9 @@ ipcMain.handle("export-report-pdf", async (_event, payload) => {
 
       return `
         <div class="section">
-          <div class="section-header">
-            <div>
-              <div class="section-kicker">Technical Appendix</div>
-              <div class="h2">Complete po.dat table</div>
-            </div>
-          </div>
+          ${sectionHeader(L("table"))}
 
-          <div class="hint">
-            Showing ${rows.length}${poTable.rows.length > rows.length ? ` / ${poTable.rows.length}` : ""} rows
-          </div>
+          <div class="hint">${L("rows").replace("{n}", rows.length).replace("{total}", poTable.rows.length)}</div>
 
           <div class="tableWrap">
             <table>
@@ -1090,7 +851,7 @@ ipcMain.handle("export-report-pdf", async (_event, payload) => {
     })();
 
     const exportDate = new Date();
-    const exportDateText = exportDate.toLocaleString("en-GB", {
+    const exportDateText = exportDate.toLocaleString(lang, {
       year: "numeric",
       month: "long",
       day: "2-digit",
@@ -1208,15 +969,6 @@ ipcMain.handle("export-report-pdf", async (_event, payload) => {
             margin-bottom: 10px;
           }
 
-          .section-kicker{
-            font-size: 10px;
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-            color: rgba(0,0,0,0.48);
-            font-weight: 800;
-            margin-bottom: 2px;
-          }
-
           .h2{
             font-size: 16px;
             font-weight: 950;
@@ -1273,12 +1025,6 @@ ipcMain.handle("export-report-pdf", async (_event, payload) => {
             background: rgba(0,0,0,0.025);
             padding: 12px 14px;
             border-radius: 0 12px 12px 0;
-          }
-
-          .insight-title{
-            font-size: 12px;
-            font-weight: 900;
-            margin-bottom: 6px;
           }
 
           .insight-box p{
@@ -1353,6 +1099,7 @@ ipcMain.handle("export-report-pdf", async (_event, payload) => {
           }
 
           .plot{
+            box-sizing: border-box;
             width: 100%;
             border: 1px solid rgba(0,0,0,0.10);
             border-radius: 14px;
@@ -1414,19 +1161,19 @@ ipcMain.handle("export-report-pdf", async (_event, payload) => {
             <div class="header-left">
               ${logoDataUrl ? `<img class="logo" src="${logoDataUrl}" />` : ""}
               <div class="header-copy">
-                <div class="report-kicker">Scientific Simulation Report</div>
-                <h1 class="report-title">McLiCS Simulation Report</h1>
-                <div class="report-subtitle">Monte Carlo analysis for liquid crystal systems</div>
+                <div class="report-kicker">${L("kicker")}</div>
+                <h1 class="report-title">${L("title")}</h1>
+                <div class="report-subtitle">${L("subtitle")}</div>
               </div>
             </div>
 
             <div class="header-meta">
               <div>
-                <div class="meta-label">Generated</div>
+                <div class="meta-label">${L("generated")}</div>
                 <div class="meta-value">${esc(exportDateText)}</div>
               </div>
               <div>
-                <div class="meta-label">Primary dataset</div>
+                <div class="meta-label">${L("dataset")}</div>
                 <div class="meta-value">po.dat</div>
               </div>
             </div>
@@ -1438,10 +1185,7 @@ ipcMain.handle("export-report-pdf", async (_event, payload) => {
           ${paramsHtml}
           ${tableHtml}
 
-          <div class="footer">
-            <div>Generated by McLiCS</div>
-            <div>Scientific Software for Monte Carlo Liquid Crystal Simulations</div>
-          </div>
+          <div class="footer">McLiCS</div>
         </div>
       </body>
       </html>

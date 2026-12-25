@@ -6,8 +6,13 @@ import { useUi } from "../components/Shell.jsx";
 import { LANG_OPTIONS } from "../i18n.js";
 import { SunIcon, MoonIcon, PlusIcon, FolderOpenIcon, FolderIcon } from "../components/Icons.jsx";
 import Select from "../components/Select.jsx";
+import { PRESETS, presetParams } from "../data/presets.js";
+import { runTitle } from "../utils/describe.js";
+import { buildGeometry, geometryParams } from "../utils/geometryFiles.js";
+import { defaultParams, sweepPoints } from "../utils/params.js";
 
 const api = window.mclics;
+const RUNS_SHOWN = 5;
 
 export default function Home() {
   const nav = useNavigate();
@@ -22,8 +27,15 @@ export default function Home() {
   const [hoverHero, setHoverHero] = useState(false);
   const [hoverRecentsPanel, setHoverRecentsPanel] = useState(false);
 
+  const [runs, setRuns] = useState({ status: api ? "loading" : "ready", list: [], error: "" });
+  const [allRuns, setAllRuns] = useState(false);
+
   useEffect(() => {
     loadRecents();
+    api
+      ?.listRuns()
+      .then(({ runs: list }) => setRuns({ status: "ready", list, error: "" }))
+      .catch((e) => setRuns({ status: "error", list: [], error: String(e?.message || e) }));
   }, []);
 
   const loadRecents = async () => {
@@ -38,6 +50,21 @@ export default function Home() {
 
   const newProject = () => {
     nav("/setup", { state: { mode: "new", params: defaultParams() } });
+  };
+
+  const openPreset = async (preset) => {
+    try {
+      const params = presetParams(preset);
+      if (preset.geometry) {
+        const file = buildGeometry(preset.geometry);
+        const { filePath } = await api.writeGeometryFile(file.name, file.text);
+        Object.assign(params, geometryParams(preset.geometry.shape, file.size), { boundary_file: filePath });
+      }
+      nav("/setup", { state: { params } });
+    } catch (e) {
+      console.error(e);
+      alert(api ? String(e?.message || e) : t("electronOnlyFeature"));
+    }
   };
 
   const openProject = async () => {
@@ -119,7 +146,7 @@ export default function Home() {
     <div style={s.bg}>
       <div style={s.wrap}>
         <section
-          style={{ ...s.hero, borderColor: "var(--border-soft)", ...(hoverHero ? s.heroHalo : null) }}
+          style={{ ...s.hero, border: "1px solid var(--border-soft)", ...(hoverHero ? s.heroHalo : null) }}
           className="fade-slide-up"
           onMouseEnter={() => setHoverHero(true)}
           onMouseLeave={() => setHoverHero(false)}
@@ -189,7 +216,7 @@ export default function Home() {
         </section>
 
         <section
-          style={{ ...s.panel, borderColor: "var(--border-soft)", ...(hoverRecentsPanel ? s.panelHalo : null) }}
+          style={{ ...s.panel, border: "1px solid var(--border-soft)", ...(hoverRecentsPanel ? s.panelHalo : null) }}
           className="fade-slide-up"
           data-delay="1"
           onMouseEnter={() => setHoverRecentsPanel(true)}
@@ -267,6 +294,65 @@ export default function Home() {
           </div>
         </section>
 
+        <section style={s.panel} className="fade-slide-up" data-delay="1">
+          <div style={s.panelTitle}>{t("runsTitle")}</div>
+          <div style={s.panelHint}>{t("runsSub")}</div>
+
+          <div style={s.runList}>
+            {runs.status === "loading" ? <div style={s.empty}>{t("runsLoading")}</div> : null}
+            {runs.status === "error" ? <div style={s.empty}>{t("runsError", { error: runs.error })}</div> : null}
+            {runs.status === "ready" && !runs.list.length ? <div style={s.empty}>{t("runsEmpty")}</div> : null}
+
+            {(allRuns ? runs.list : runs.list.slice(0, RUNS_SHOWN)).map((run) => {
+              const { kind, when } = runTitle(t, lang, run);
+              return (
+                <button
+                  key={run.workdir}
+                  type="button"
+                  style={{ ...s.recentRow, ...(hoveredRow === run.workdir ? s.recentRowHover : null) }}
+                  onMouseEnter={() => setHoveredRow(run.workdir)}
+                  onMouseLeave={() => setHoveredRow(null)}
+                  onClick={() =>
+                    run.running
+                      ? nav("/running", { state: { runId: run.id, runMeta: run, setupParams: run.params } })
+                      : nav("/results", { state: { id: run.id, workdir: run.workdir } })
+                  }
+                >
+                  <div>
+                    <div style={s.recentName}>{kind}</div>
+                    <div style={s.recentPath}>
+                      {run.running ? `${t("statusRunning")} · ` : ""}
+                      {run.points
+                        ? t("runPoints", { done: run.points, total: sweepPoints(run.params) ?? "?" })
+                        : t("runsNoData")}
+                    </div>
+                  </div>
+                  <div style={s.recentDate}>{when}</div>
+                </button>
+              );
+            })}
+
+            {!allRuns && runs.list.length > RUNS_SHOWN ? (
+              <button type="button" style={s.moreBtn} onClick={() => setAllRuns(true)}>
+                {t("runsMore", { n: runs.list.length })}
+              </button>
+            ) : null}
+          </div>
+        </section>
+
+        <section style={s.panel} className="fade-slide-up" data-delay="1">
+          <div style={s.panelTitle}>{t("presetsTitle")}</div>
+          <div style={s.panelHint}>{t("presetsSub")}</div>
+          <div style={s.presets}>
+            {PRESETS.map((preset) => (
+              <button key={preset.id} type="button" style={s.preset} onClick={() => openPreset(preset)}>
+                <span style={s.recentName}>{t(`preset_${preset.id}`)}</span>
+                <span style={s.presetSub}>{t(`preset_${preset.id}_sub`)}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+
         <div style={s.footerHint} className="fade-slide-up" data-delay="2">{t("homeTip")}</div>
       </div>
     </div>
@@ -279,36 +365,6 @@ function shrinkPath(p) {
   const parts = normalized.split("/").filter(Boolean);
   if (parts.length <= 3) return p;
   return `…/${parts.slice(-3).join("/")}`;
-}
-
-function defaultParams() {
-  return {
-    Nx: "20",
-    Ny: "20",
-    Nz: "10",
-    MCS: "1000",
-    MCT: "20000",
-    potential: "ghrl",
-    Ti: "1.3",
-    Tf: "0.5",
-    dT: "-0.05",
-    p0: "0",
-    fn: "2",
-    k11: "1",
-    k22: "1.0",
-    k33: "1",
-    ic: "random",
-    theta_0: "",
-    phi_0: "",
-    p0_i: "",
-    geometry: "bulk",
-    boundary_file: "",
-    xbound: "periodic",
-    ybound: "periodic",
-    zbound: "periodic",
-    evol: "thermal",
-    anchoring: [{ id: 0, type: "rp", W: "4", phi_s: "0", theta_s: "90" }],
-  };
 }
 
 const s = {
@@ -341,7 +397,7 @@ const s = {
   },
 
   heroHalo: {
-    borderColor: "rgba(230,57,70,0.22)",
+    border: "1px solid rgba(230,57,70,0.22)",
     boxShadow: "var(--shadow), 0 0 0 1px rgba(230,57,70,0.14), 0 0 50px 8px rgba(230,57,70,0.12)",
   },
 
@@ -480,7 +536,7 @@ const s = {
   },
 
   panelHalo: {
-    borderColor: "rgba(230,57,70,0.22)",
+    border: "1px solid rgba(230,57,70,0.22)",
     boxShadow: "var(--shadow-soft), 0 0 0 1px rgba(230,57,70,0.14), 0 0 46px 8px rgba(230,57,70,0.12)",
   },
 
@@ -512,6 +568,36 @@ const s = {
     background: "var(--panel-2)",
   },
 
+  runList: { display: "grid", gap: 10, marginTop: 12 },
+  moreBtn: {
+    border: "1px dashed var(--line)",
+    background: "transparent",
+    color: "var(--text-main)",
+    borderRadius: 14,
+    padding: 10,
+    cursor: "pointer",
+    fontWeight: 850,
+  },
+  presets: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))",
+    gap: 10,
+    marginTop: 12,
+  },
+  preset: {
+    display: "grid",
+    gap: 4,
+    alignContent: "start",
+    textAlign: "left",
+    padding: "12px 14px",
+    border: "1px solid var(--line)",
+    borderRadius: 16,
+    background: "var(--surface-2)",
+    color: "var(--text-main)",
+    cursor: "pointer",
+  },
+  presetSub: { fontSize: 12, fontWeight: 700, color: "var(--muted)" },
+
   recentRow: {
     width: "100%",
     padding: "12px 14px",
@@ -530,7 +616,7 @@ const s = {
   recentRowHover: {
     transform: "translateY(-2px)",
     boxShadow: "0 14px 28px rgba(29,29,29,0.10)",
-    borderColor: "rgba(230,57,70,0.28)",
+    border: "1px solid rgba(230,57,70,0.28)",
   },
 
   recentRowLoading: {

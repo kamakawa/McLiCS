@@ -16,7 +16,7 @@
 export const PT_OUTSIDE = 0;
 export const PT_BULK = 1;
 
-// Matches Scritico in resources/scripts/render_director_preview.py, so the
+// Threshold chosen with the project advisor; shared by the 2D slice and the 3D viewer, so the
 // 2D and 3D previews agree on what counts as a "defect".
 export const DEFECT_THRESHOLD = 0.65;
 
@@ -131,20 +131,19 @@ export function parseDirectorFieldCSV(text) {
   };
 }
 
-// Sorts the "director_field*.csv" entries of a run's file list into a
-// timeline. mtimeMs reflects real write order (each snapshot is fully
-// written — fopen→fprintf→fclose — before the backend moves to the next
-// temperature/step), which is the only ordering that is robust across every
-// evol mode (thermal/step/quench label by value, which isn't always monotonic
-// with respect to when the file was written; electric mode reuses the same
-// naming scheme).
-export function buildDirectorFieldTimeline(files) {
+// Sorts the "director_field_<n>.csv" entries of a run into a timeline. <n> grows with the swept value (T or E) or is
+// the block number, so the sweep direction in `params` gives the order of the simulation. File dates are not used:
+// they change when a run folder is copied or synced.
+export function buildDirectorFieldTimeline(files, params) {
+  const down =
+    (params?.evol === "thermal" && Number(params.Tf) < Number(params.Ti)) ||
+    (params?.evol === "electric" && Number(params.Ef) < Number(params.Ei));
+  const number = (f) => Number(f.path.match(/(-?\d+)\.csv$/i)?.[1] ?? 0);
   return (files || [])
-    .filter((f) => f && isDirectorFieldPath(typeof f === "string" ? f : f.path))
-    .map((f) => (typeof f === "string" ? { path: f, mtimeMs: 0 } : f))
-    .sort((a, b) => (a.mtimeMs || 0) - (b.mtimeMs || 0));
+    .filter((f) => isDirectorFieldPath(f.path))
+    .sort((a, b) => (down ? number(b) - number(a) : number(a) - number(b)));
 }
 
 export function isDirectorFieldPath(name) {
-  return /(^|\/)director_field.*\.csv$/i.test(String(name || ""));
+  return /(^|[\\/])director_field.*\.csv$/i.test(String(name || ""));
 }

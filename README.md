@@ -45,10 +45,14 @@ em algo que se pode literalmente girar na tela e entender.
 
 | | |
 |---|---|
-| 🧊 **Visualização 3D interativa** | O campo diretor completo renderizado em WebGL — órbita, zoom, cortes por plano, destaque automático de defeitos e uma linha do tempo para assistir a rede evoluir ao longo da simulação. |
+| 🧊 **Visualização 3D interativa** | O campo diretor completo renderizado em WebGL — órbita, zoom, cortes por plano, setas para moléculas polares, filtro só de defeitos e uma linha do tempo. O corte 2D mostra qualquer camada em qualquer plano. |
 | ⚡ **CPU e GPU** | O mesmo modelo físico compilado para rodar tanto em CPU (OpenMP) quanto em GPU (CUDA), com um clique. |
-| 📊 **Análise automática** | Resumo executivo gerado a partir do `po.dat` — médias, extremos e estimativa de transição de fase — além dos gráficos completos de S(T) e E(T) com faixa de incerteza. |
-| 📁 **Organização por execução** | Cada simulação vira uma pasta própria, com todos os arquivos, snapshots e parâmetros preservados. |
+| 🧪 **Todos os recursos do simulador** | Potenciais, campo elétrico, *quench*, semente, colunas radiais e geometrias próprias (com gerador de cilindros e cascas), com os erros apontados no campo antes de executar. |
+| 📖 **Exemplos prontos** | Seis sistemas do artigo do McLics, a um clique da tela inicial. |
+| ⏱️ **Acompanhamento ao vivo** | Pontos concluídos, tempo restante, S e E e o campo diretor enquanto a simulação roda. |
+| 📊 **Análise automática** | Gráfico de cada coluna do `po.dat`, calor específico C_V em bulk e um resumo que segue o sentido da varredura. |
+| 🔁 **Comparação e réplicas** | Curvas de várias execuções no mesmo gráfico, e a média das que só diferem na semente. |
+| 📁 **Organização por execução** | Cada simulação vira uma pasta própria, que pode ser reaberta na tela inicial, editada e usada como condição inicial de outra. |
 | 📝 **Notas + relatório em PDF** | Anotações do pesquisador exportadas junto com gráficos e parâmetros em um relatório pronto para compartilhar. |
 | 🌍 **Multilíngue** | Interface completa em 6 idiomas: Português, Inglês, Espanhol, Francês, Japonês e Chinês. |
 | 🌙 **Modo escuro/claro** | Tema adaptado em todas as telas, incluindo a própria visualização 3D. |
@@ -180,6 +184,7 @@ cd ..
 # 3. Instalar e rodar a interface (renderer)
 cd apps/desktop/renderer
 npm install
+npm test                 # opcional: testa os cálculos da interface
 npm run dev              # deixe rodando neste terminal
 
 # 4. Em outro terminal, instalar e rodar o app desktop

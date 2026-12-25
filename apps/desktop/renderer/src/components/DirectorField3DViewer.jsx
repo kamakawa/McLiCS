@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { useUi } from "./Shell.jsx";
 import Select from "./Select.jsx";
 import {
-  parseDirectorFieldCSV,
   DEFECT_THRESHOLD,
   PT_BULK,
   PT_OUTSIDE,
@@ -13,10 +12,12 @@ import {
 /**
  * Interactive WebGL (Three.js) viewer for a single director_field_*.csv
  * snapshot: the whole 3D lattice as headless "rods" (nematic directors have
- * no arrowhead — n ≡ -n physically), orbit/zoom/pan, per-axis slice
- * clipping, bulk/surface filtering, and an S (order parameter) color scale
- * with a fixed "defect" highlight — the same Scritico = 0.65 convention used
- * by the 2D matplotlib preview, so both views agree on what a defect is.
+ * no arrowhead — n ≡ -n physically) or as cones when the molecules are polar
+ * (potential `pear`), orbit/zoom/pan, per-axis slice clipping, bulk/surface
+ * and defects-only filtering, and colour by S or by alignment with an axis.
+ * "Defect" is S < 0.65 here and in the 2D slice.
+ *
+ * `parsed` comes from parseDirectorFieldCSV.
  */
 
 const ROD_RADIUS = 0.045;
@@ -67,7 +68,8 @@ function boundsKeyOf(b) {
 }
 
 export default function DirectorField3DViewer({
-  csvText,
+  parsed,
+  polar = false,
   height = 460,
   compact = false,
 }) {
@@ -79,24 +81,28 @@ export default function DirectorField3DViewer({
   const rendererRef = useRef(null);
   const controlsRef = useRef(null);
   const meshRef = useRef(null);
-  const rodGeometryRef = useRef(null);
+  const geometriesRef = useRef(null);
   const materialRef = useRef(null);
   const planesRef = useRef(null);
   const rafRef = useRef(0);
   const framedKeyRef = useRef("");
 
   const [filter, setFilter] = useState("all"); // all | bulk | surface
+  const [onlyDefects, setOnlyDefects] = useState(false);
+  const [colorBy, setColorBy] = useState("S"); // S | x | y | z
+  const [arrows, setArrows] = useState(true); // only offered when polar
+  const showArrows = polar && arrows;
   const [highlightDefects, setHighlightDefects] = useState(true);
   const [clip, setClip] = useState({ x: 1, y: 1, z: 1 }); // fraction of the axis kept, 1 = full volume
   const [pointCount, setPointCount] = useState(0);
 
-  const parsed = useMemo(() => parseDirectorFieldCSV(csvText), [csvText]);
-
-  // Kept fresh on every render so the mount effect's resize handler (set up
+  // Kept fresh so the mount effect's resize handler (set up
   // once, on mount) can always read the latest parsed snapshot without
   // needing to be recreated.
   const parsedRef = useRef(parsed);
-  parsedRef.current = parsed;
+  useEffect(() => {
+    parsedRef.current = parsed;
+  }, [parsed]);
 
   const applyClipPlanes = (bounds, clipFrac) => {
     const planes = planesRef.current;
@@ -128,7 +134,7 @@ export default function DirectorField3DViewer({
     const vFov = THREE.MathUtils.degToRad(camera.fov);
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * (camera.aspect || 1));
     const tightestFov = Math.min(vFov, hFov);
-    const margin = 1.45; // headroom so the model doesn't touch the edges
+    const margin = 1.15; // headroom so the model doesn't touch the edges
     const dist = radius / Math.sin(tightestFov / 2) * margin;
 
     camera.position.set(cx + VIEW_DIR.x * dist, cy + VIEW_DIR.y * dist, cz + VIEW_DIR.z * dist);
@@ -166,6 +172,7 @@ export default function DirectorField3DViewer({
     scene.add(dirLight);
 
     const rodGeometry = new THREE.CylinderGeometry(ROD_RADIUS, ROD_RADIUS, ROD_LENGTH, 8, 1);
+    const coneGeometry = new THREE.ConeGeometry(ROD_RADIUS * 3, ROD_LENGTH, 10, 1);
     const material = new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.05 });
 
     const planeX = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);
@@ -177,7 +184,7 @@ export default function DirectorField3DViewer({
     cameraRef.current = camera;
     rendererRef.current = renderer;
     controlsRef.current = controls;
-    rodGeometryRef.current = rodGeometry;
+    geometriesRef.current = { rod: rodGeometry, cone: coneGeometry };
     materialRef.current = material;
     planesRef.current = { x: planeX, y: planeY, z: planeZ };
 
@@ -221,12 +228,14 @@ export default function DirectorField3DViewer({
       controls.dispose();
       if (meshRef.current) scene.remove(meshRef.current);
       rodGeometry.dispose();
+      coneGeometry.dispose();
       material.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === mount) {
         mount.removeChild(renderer.domElement);
       }
       meshRef.current = null;
+      framedKeyRef.current = ""; // the next mount has a new camera to frame
     };
   }, []);
 
@@ -242,8 +251,8 @@ export default function DirectorField3DViewer({
   useEffect(() => {
     const scene = sceneRef.current;
     const material = materialRef.current;
-    const rodGeometry = rodGeometryRef.current;
-    if (!scene || !material || !rodGeometry) return;
+    if (!scene || !material || !geometriesRef.current) return;
+    const geometry = geometriesRef.current[showArrows ? "cone" : "rod"];
 
     if (!parsed.ok) {
       setPointCount(0);
@@ -262,12 +271,14 @@ export default function DirectorField3DViewer({
       if (p === PT_OUTSIDE) continue;
       if (filter === "bulk" && p !== PT_BULK) continue;
       if (filter === "surface" && p === PT_BULK) continue;
+      if (onlyDefects && s[i] >= DEFECT_THRESHOLD) continue;
       indices.push(i);
     }
 
     const n = indices.length;
+    const axis = ["x", "y", "z"].indexOf(colorBy);
 
-    if (meshRef.current && meshRef.current.count !== n) {
+    if (meshRef.current && (meshRef.current.count !== n || meshRef.current.geometry !== geometry)) {
       scene.remove(meshRef.current);
       meshRef.current = null;
     }
@@ -279,7 +290,7 @@ export default function DirectorField3DViewer({
 
     let mesh = meshRef.current;
     if (!mesh) {
-      mesh = new THREE.InstancedMesh(rodGeometry, material, n);
+      mesh = new THREE.InstancedMesh(geometry, material, n);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       scene.add(mesh);
       meshRef.current = mesh;
@@ -301,7 +312,7 @@ export default function DirectorField3DViewer({
       mesh.setMatrixAt(k, tmpMatrix);
 
       const isDefect = highlightDefects && s[i] < DEFECT_THRESHOLD;
-      const color = isDefect ? tmpColorOut.setHex(DEFECT_HEX) : sequentialColor(s[i]);
+      const color = isDefect ? tmpColorOut.setHex(DEFECT_HEX) : sequentialColor(axis < 0 ? s[i] : Math.abs(directors[i * 3 + axis]));
       mesh.setColorAt(k, color);
     }
 
@@ -326,7 +337,7 @@ export default function DirectorField3DViewer({
     // effect still reads the current `clip` value whenever it runs for a
     // real data/filter change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [parsed, filter, highlightDefects]);
+  }, [parsed, filter, highlightDefects, onlyDefects, colorBy, showArrows]);
 
   /* ---- clip sliders only move the existing planes, no rebuild needed ---- */
   useEffect(() => {
@@ -357,6 +368,15 @@ export default function DirectorField3DViewer({
                 { value: "surface", label: t("directorFilterSurface") },
               ]}
             />
+            <Select
+              value={colorBy}
+              onChange={setColorBy}
+              size="sm"
+              options={[
+                { value: "S", label: t("colorByS") },
+                ...["x", "y", "z"].map((axis) => ({ value: axis, label: t("colorByAxis", { axis }) })),
+              ]}
+            />
           </div>
         ) : null}
 
@@ -368,6 +388,20 @@ export default function DirectorField3DViewer({
           />
           {t("directorHighlightDefects")}
         </label>
+
+        {!compact ? (
+          <label style={s.checkboxLabel}>
+            <input type="checkbox" checked={onlyDefects} onChange={(e) => setOnlyDefects(e.target.checked)} />
+            {t("onlyDefects")}
+          </label>
+        ) : null}
+
+        {polar ? (
+          <label style={s.checkboxLabel}>
+            <input type="checkbox" checked={arrows} onChange={(e) => setArrows(e.target.checked)} />
+            {t("polarArrows")}
+          </label>
+        ) : null}
 
         <button type="button" style={s.btnGhost} className="ui-hover" onClick={resetView}>
           {t("directorResetView")}
@@ -399,7 +433,7 @@ export default function DirectorField3DViewer({
       ) : null}
 
       <div style={s.legendRow}>
-        <div style={s.legendLabel}>{t("directorLegendOrder")}</div>
+        <div style={s.legendLabel}>{colorBy === "S" ? t("directorLegendOrder") : t("legendAxis", { axis: colorBy })}</div>
         <div style={s.legendGradient} />
         <div style={s.legendEnds}>
           <span>{t("directorLegendLow")}</span>
@@ -444,7 +478,7 @@ const s = {
     flexWrap: "wrap",
   },
 
-  toolbarGroup: { minWidth: 150 },
+  toolbarGroup: { display: "flex", gap: 8 },
 
   checkboxLabel: {
     display: "inline-flex",

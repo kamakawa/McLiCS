@@ -11,7 +11,12 @@ function defaultParams() {
     Nz: "16",
     MCS: "100",
     MCT: "100",
+    MCQ: "",
+    seed: "1",
     potential: "ll",
+    A: "1",
+    B1: "0.04",
+    C: "0.3",
     Ti: "1.2",
     Tf: "0",
     dT: "-0.02",
@@ -36,12 +41,14 @@ function defaultParams() {
     elecY: "",
     elecZ: "",
     elecA: "",
+    elecP: "",
+    radial: "",
     Ei: "",
     Ef: "",
     dE: "",
     anchoring: [],
-    // Parâmetros que o simulador aceita e a tela ainda não edita: são guardados e regravados como vieram.
-    extra: {},
+    // Linhas do arquivo que o simulador não conhece: a tela avisa que foram deixadas de fora.
+    ignored: [],
   };
 }
 
@@ -69,14 +76,14 @@ const ALIASES = {
   polar_e: "elecP",
 };
 
-const EXTRA_KEYS = ["A", "B1", "C", "MCQ", "seed", "elecP", "radial"];
+const POTENTIAL_ALIASES = { "lebwohl-lasher": "ll", "gruhn-hess": "ghrl" };
 const FILE_KEYS = ["ic_file", "boundary_file"];
-const ENUM_KEYS = ["potential", "ic", "evol", "geometry", "xbound", "ybound", "zbound"];
+const ENUM_KEYS = ["potential", "ic", "evol", "geometry", "xbound", "ybound", "zbound", "radial"];
 
 const CANONICAL = new Map(
-  [...Object.keys(defaultParams()).filter((k) => k !== "anchoring" && k !== "extra"), ...EXTRA_KEYS].map(
-    (k) => [k.toLowerCase(), k]
-  )
+  Object.keys(defaultParams())
+    .filter((k) => k !== "anchoring" && k !== "ignored")
+    .map((k) => [k.toLowerCase(), k])
 );
 
 function canonicalKey(key) {
@@ -117,7 +124,11 @@ function parseParamText(text, baseDir = "") {
     }
 
     const name = canonicalKey(key);
-    if (!name) continue;
+    if (!name) {
+      // nk só existia no simulador antigo e não muda o resultado do novo.
+      if (key !== "nk") params.ignored.push(line);
+      continue;
+    }
 
     let value = parts.slice(1).join(" ");
     if (FILE_KEYS.includes(name)) {
@@ -130,8 +141,9 @@ function parseParamText(text, baseDir = "") {
     // Quem escolhe CPU ou GPU é o botão da tela.
     if (name === "evol") value = value.replace(/gpu$/, "");
 
-    if (EXTRA_KEYS.includes(name)) params.extra[name] = value;
-    else params[name] = value;
+    if (name === "potential") value = POTENTIAL_ALIASES[value] || value;
+
+    params[name] = value;
   }
 
   params.anchoring = Array.from(anchoringMap.values()).sort((a, b) => a.id - b.id);
@@ -176,4 +188,27 @@ function prepareParamText(text, { mode, workdir }) {
   return out.join("\n");
 }
 
-module.exports = { defaultParams, parseParamText, prepareParamText };
+// Lê um CSV de geometria ou de condição inicial e diz o tamanho da rede e quantas superfícies ele tem, para a tela
+// conferir antes de executar. O erro é uma chave de tradução da tela (i18nExtra.js). A conferência linha a linha continua sendo do simulador.
+function inspectCsv(filePath) {
+  if (!fs.existsSync(filePath)) return { error: "fileNotFound" };
+  const lines = fs.readFileSync(filePath, "utf8").split(/\r?\n/);
+  const header = lines[0].split(",").map((h) => h.trim());
+  const [ix, iy, iz, ipt] = ["x", "y", "z", "pt"].map((h) => header.indexOf(h));
+  if (ix < 0 || iy < 0 || iz < 0) return { error: "fileNoColumns" };
+  const max = [-1, -1, -1];
+  let maxPt = 1;
+  for (let n = 1; n < lines.length; n++) {
+    if (!lines[n].trim()) continue;
+    const f = lines[n].split(",");
+    [ix, iy, iz].forEach((c, i) => {
+      const v = Number(f[c]);
+      if (v > max[i]) max[i] = v;
+    });
+    if (ipt >= 0 && Number(f[ipt]) > maxPt) maxPt = Number(f[ipt]);
+  }
+  if (max.some((v) => v < 0)) return { error: "fileNoPoints" };
+  return { size: max.map((v) => v + 1), surfaces: maxPt - 1 };
+}
+
+module.exports = { defaultParams, parseParamText, prepareParamText, inspectCsv };

@@ -284,27 +284,27 @@ const BASE_PARAMS = {
     texts: {
       en: {
         short: "System potential model.",
-        long: "The backend accepts LL, GHRL and pear. LL also accepts lebwohl-lahser and GHRL also accepts grun-hess as aliases.",
+        long: "The backend accepts LL, GHRL and pear. LL also accepts lebwohl-lasher and GHRL also accepts gruhn-hess as aliases.",
       },
       "pt-BR": {
         short: "Modelo de potencial do sistema.",
-        long: "O backend aceita LL, GHRL e pear. LL também aceita o alias lebwohl-lahser e GHRL também aceita grun-hess.",
+        long: "O backend aceita LL, GHRL e pear. LL também aceita o alias lebwohl-lasher e GHRL também aceita gruhn-hess.",
       },
       es: {
         short: "Modelo de potencial del sistema.",
-        long: "El backend acepta LL, GHRL y pear. LL también acepta el alias lebwohl-lahser y GHRL también acepta grun-hess.",
+        long: "El backend acepta LL, GHRL y pear. LL también acepta el alias lebwohl-lasher y GHRL también acepta gruhn-hess.",
       },
       fr: {
         short: "Modèle de potentiel du système.",
-        long: "Le backend accepte LL, GHRL et pear. LL accepte aussi l'alias lebwohl-lahser et GHRL accepte aussi grun-hess.",
+        long: "Le backend accepte LL, GHRL et pear. LL accepte aussi l'alias lebwohl-lasher et GHRL accepte aussi gruhn-hess.",
       },
       ja: {
         short: "系のポテンシャルモデル。",
-        long: "バックエンドは LL、GHRL、pear を受け付けます。LL は lebwohl-lahser、GHRL は grun-hess の別名も受け付けます。",
+        long: "バックエンドは LL、GHRL、pear を受け付けます。LL は lebwohl-lasher、GHRL は gruhn-hess の別名も受け付けます。",
       },
       zh: {
         short: "系统势模型。",
-        long: "后端接受 LL、GHRL 和 pear。LL 也接受别名 lebwohl-lahser，GHRL 也接受别名 grun-hess。",
+        long: "后端接受 LL、GHRL 和 pear。LL 也接受别名 lebwohl-lasher，GHRL 也接受别名 gruhn-hess。",
       },
     },
   },
@@ -783,6 +783,37 @@ const BASE_PARAMS = {
   },
 };
 
+// Formato compacto: chave: [categoria, opções, [en, pt-BR, es, fr, ja, zh]].
+const COMPACT_LANGS = ["en", "pt-BR", "es", "fr", "ja", "zh"];
+const COMPACT_PARAMS = {
+  MCQ: ["monteCarlo", [], ["quench mode: steps at Tf before measuring. Empty = same as MCT; 0 measures right after the jump.", "Modo quench: passos em Tf antes de medir. Vazio = igual a MCT; 0 mede logo após o salto.", "Modo quench: pasos en Tf antes de medir. Vacío = igual a MCT; 0 mide justo tras el salto.", "Mode quench : pas à Tf avant la mesure. Vide = MCT ; 0 mesure juste après le saut.", "quench モード: 測定前の Tf でのステップ数。空欄は MCT と同じ、0 は急変直後に測定。", "quench 模式：测量前在 Tf 的步数。留空等于 MCT；0 表示骤变后立即测量。"]],
+  first_file: ["monteCarlo", [], ["Number of the first block (step and quench). Useful to continue the numbering of an earlier run.", "Número do primeiro bloco (step e quench). Útil para continuar a numeração de outra execução.", "Número del primer bloque (step y quench). Útil para continuar la numeración de otra ejecución.", "Numéro du premier bloc (step et quench). Utile pour poursuivre la numérotation d'une exécution.", "最初のブロック番号（step と quench）。以前の実行の続き番号に便利です。", "首块编号（step 和 quench），便于延续之前运行的编号。"]],
+  seed: ["monteCarlo", [], ["Seed of the random numbers. Runs that differ only in the seed are independent replicas, and can be averaged in Results > Compare.", "Semente dos números aleatórios. Execuções que só diferem na semente são réplicas independentes; a média sai em Resultados > Comparar.", "Semilla de los números aleatorios. Las ejecuciones que solo difieren en la semilla son réplicas; se promedian en Resultados > Comparar.", "Graine des nombres aléatoires. Des exécutions ne différant que par la graine sont des répliques, à moyenner dans Résultats > Comparer.", "乱数のシード。シードのみ異なる実行は独立レプリカで、結果 > 比較 で平均できます。", "随机数种子。仅种子不同的运行是独立副本，可在“结果 > 比较”中取平均。"]],
+  A: ["potential", [], ["Nematic coupling of ll and pear. Sets the energy and temperature scale.", "Acoplamento nemático de ll e pear. Define a escala de energia e temperatura.", "Acoplamiento nemático de ll y pear. Define la escala de energía y temperatura.", "Couplage nématique de ll et pear. Fixe l'échelle d'énergie et de température.", "ll と pear のネマチック結合。エネルギーと温度の尺度を決めます。", "ll 和 pear 的向列耦合，决定能量和温度尺度。"]],
+  B1: ["potential", [], ["Polar coupling of pear: favours neighbours pointing the same way.", "Acoplamento polar do pear: favorece vizinhos apontando para o mesmo lado.", "Acoplamiento polar de pear: favorece vecinos que apuntan al mismo lado.", "Couplage polaire de pear : favorise des voisins de même sens.", "pear の極性結合。隣同士が同じ向きになるのを好みます。", "pear 的极性耦合，使相邻分子指向一致。"]],
+  C: ["potential", [], ["Couples splay to polarization in pear. The sign decides whether molecules point outward or inward.", "Acopla splay e polarização no pear. O sinal decide se as moléculas apontam para fora ou para dentro.", "Acopla splay y polarización en pear. El signo decide si las moléculas apuntan hacia fuera o hacia dentro.", "Couple splay et polarisation dans pear. Le signe décide du sens, vers l'extérieur ou l'intérieur.", "pear のスプレイと分極の結合。符号で外向き・内向きが決まります。", "pear 中展曲与极化的耦合，符号决定分子向外或向内。"]],
+  theta_0: ["init", [], ["Polar angle of the initial director, in degrees (0 = z axis).", "Ângulo polar do diretor inicial, em graus (0 = eixo z).", "Ángulo polar del director inicial, en grados (0 = eje z).", "Angle polaire du directeur initial, en degrés (0 = axe z).", "初期配向の極角（度、0 = z 軸）。", "初始指向矢的极角（度，0 = z 轴）。"]],
+  phi_0: ["init", [], ["Azimuthal angle of the initial director, in degrees. In a helix, the angle at z = 0.", "Ângulo azimutal do diretor inicial, em graus. Na hélice, o ângulo em z = 0.", "Ángulo azimutal del director inicial, en grados. En una hélice, el ángulo en z = 0.", "Angle azimutal du directeur initial, en degrés. Pour une hélice, l'angle à z = 0.", "初期配向の方位角（度）。らせんでは z = 0 での角度。", "初始指向矢的方位角（度）；螺旋时为 z = 0 处的角度。"]],
+  p0_i: ["init", [], ["Pitch of the initial helix, in lattice spacings. Empty or 0 uses p0.", "Passo da hélice inicial, em sítios da rede. Vazio ou 0 usa p0.", "Paso de la hélice inicial, en espaciados de red. Vacío o 0 usa p0.", "Pas de l'hélice initiale, en mailles. Vide ou 0 utilise p0.", "初期らせんのピッチ（格子間隔）。空欄または 0 なら p0。", "初始螺旋的螺距（以晶格间距计）。留空或 0 时使用 p0。"]],
+  ic_file: ["init", [], ["CSV with the starting director field. A director_field_*.csv from another run works directly.", "CSV com o campo diretor inicial. Um director_field_*.csv de outra execução serve direto.", "CSV con el campo director inicial. Un director_field_*.csv de otra ejecución sirve directamente.", "CSV du champ directeur initial. Un director_field_*.csv d'une autre exécution convient.", "初期配向場の CSV。他の実行の director_field_*.csv がそのまま使えます。", "初始指向矢场 CSV，可直接使用其他运行的 director_field_*.csv。"]],
+  elecX: ["field", [], ["x component of the field direction.", "Componente x da direção do campo.", "Componente x de la dirección del campo.", "Composante x de la direction du champ.", "電場方向の x 成分。", "电场方向的 x 分量。"]],
+  elecY: ["field", [], ["y component of the field direction.", "Componente y da direção do campo.", "Componente y de la dirección del campo.", "Composante y de la direction du champ.", "電場方向の y 成分。", "电场方向的 y 分量。"]],
+  elecZ: ["field", [], ["z component of the field direction.", "Componente z da direção do campo.", "Componente z de la dirección del campo.", "Composante z de la direction du champ.", "電場方向の z 成分。", "电场方向的 z 分量。"]],
+  elecA: ["field", [], ["Dielectric anisotropy. Positive aligns with the field, negative pushes perpendicular to it.", "Anisotropia dielétrica. Positiva alinha com o campo; negativa afasta para a perpendicular.", "Anisotropía dieléctrica. Positiva alinea con el campo; negativa lleva a la perpendicular.", "Anisotropie diélectrique. Positive : aligne avec le champ ; négative : perpendiculaire.", "誘電異方性。正なら電場に平行、負なら垂直。", "介电各向异性。正值沿电场取向，负值垂直于电场。"]],
+  elecP: ["field", [], ["Dipolar coupling. Distinguishes n from −n and induces polar order.", "Acoplamento dipolar. Distingue n de −n e induz ordem polar.", "Acoplamiento dipolar. Distingue n de −n e induce orden polar.", "Couplage dipolaire. Distingue n de −n et induit un ordre polaire.", "双極子結合。n と −n を区別し、極性秩序を誘起します。", "偶极耦合，区分 n 与 −n 并诱导极性序。"]],
+  Ei: ["field", [], ["Initial field magnitude of the sweep.", "Intensidade inicial do campo na varredura.", "Intensidad inicial del campo en el barrido.", "Intensité initiale du champ.", "掃引の初期電場強度。", "扫描的初始电场强度。"]],
+  Ef: ["field", [], ["Final field magnitude of the sweep.", "Intensidade final do campo na varredura.", "Intensidad final del campo en el barrido.", "Intensité finale du champ.", "掃引の最終電場強度。", "扫描的最终电场强度。"]],
+  dE: ["field", [], ["Field step. Its sign must lead from Ei to Ef.", "Passo do campo. O sinal deve levar de Ei a Ef.", "Paso del campo. El signo debe llevar de Ei a Ef.", "Pas du champ. Son signe doit mener de Ei à Ef.", "電場の刻み。符号は Ei から Ef に向かう必要があります。", "电场步长，符号须使其从 Ei 到 Ef。"]],
+  radial: ["geometry", ["sphere", "cylinder", "both", "none"], ["Adds the radial order Sr (and Pr with pear) to po.dat. Needs a sample centred on the grid.", "Acrescenta a ordem radial Sr (e Pr no pear) ao po.dat. Exige amostra centrada na rede.", "Añade el orden radial Sr (y Pr con pear) a po.dat. Exige una muestra centrada en la red.", "Ajoute l'ordre radial Sr (et Pr avec pear) à po.dat. Exige un échantillon centré.", "放射秩序 Sr（pear では Pr も）を po.dat に追加します。試料は格子中心にある必要があります。", "在 po.dat 中加入径向序 Sr（pear 还有 Pr），要求样品位于网格中心。"]],
+};
+for (const [key, [category, options, texts]] of Object.entries(COMPACT_PARAMS)) {
+  BASE_PARAMS[key] = {
+    category,
+    options,
+    texts: Object.fromEntries(COMPACT_LANGS.map((lang, i) => [lang, { short: texts[i], long: "" }])),
+  };
+}
+
 const LOCALES = {
   "pt-BR": {
     ui: {
@@ -805,6 +836,7 @@ const LOCALES = {
       init: "Inicialização e evolução",
       geometry: "Geometria e contornos",
       anchoring: "Ancoragem",
+      field: "Campo elétrico",
     },
   },
 
@@ -829,6 +861,7 @@ const LOCALES = {
       init: "Initialization & evolution",
       geometry: "Geometry & boundaries",
       anchoring: "Anchoring",
+      field: "Electric field",
     },
   },
 
@@ -853,6 +886,7 @@ const LOCALES = {
       init: "Inicialización y evolución",
       geometry: "Geometría y contornos",
       anchoring: "Anclaje",
+      field: "Campo eléctrico",
     },
   },
 
@@ -877,6 +911,7 @@ const LOCALES = {
       init: "Initialisation et évolution",
       geometry: "Géométrie et frontières",
       anchoring: "Ancrage",
+      field: "Champ électrique",
     },
   },
 
@@ -901,6 +936,7 @@ const LOCALES = {
       init: "初期化と進化",
       geometry: "形状と境界条件",
       anchoring: "アンカリング",
+      field: "電場",
     },
   },
 
@@ -925,6 +961,7 @@ const LOCALES = {
       init: "初始化与演化",
       geometry: "几何与边界",
       anchoring: "锚定",
+      field: "电场",
     },
   },
 };
@@ -937,6 +974,7 @@ const SECTION_ORDER = [
   "init",
   "geometry",
   "anchoring",
+  "field",
 ];
 
 function normalizeHelpLang(lang) {

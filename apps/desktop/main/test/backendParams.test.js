@@ -3,7 +3,7 @@ const assert = require("node:assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { parseParamText, prepareParamText } = require("../backendParams");
+const { parseParamText, prepareParamText, inspectCsv } = require("../backendParams");
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "mclics com espaço "));
 
@@ -21,7 +21,8 @@ test("nomes alternativos, maiúsculas, comentários e sufixo GPU", () => {
   assert.equal(p.Nx, "30");
   assert.equal(p.evol, "quench");
   assert.equal(p.first_file, "4");
-  assert.deepEqual(p.extra, { seed: "7", MCQ: "50", A: "2" });
+  assert.deepEqual([p.seed, p.MCQ, p.A], ["7", "50", "2"]);
+  assert.deepEqual(p.ignored, []);
 });
 
 test("o modo escolhido na tela define o sufixo do evol", () => {
@@ -47,4 +48,17 @@ test("ic_file e boundary_file com espaço no caminho são copiados para a execu�
     /boundary_file/
   );
   assert.equal(parseParamText("ic ic_file\nic_file minha ic.csv\n", src).ic_file, file);
+});
+
+test("linhas que o simulador não conhece são informadas, exceto nk", () => {
+  const p = parseParamText("nk 1\nfoo 3\npotential Gruhn-Hess\nradial Sphere\n");
+  assert.deepEqual(p.ignored, ["foo 3"]);
+  assert.deepEqual([p.potential, p.radial], ["ghrl", "sphere"]);
+});
+
+test("inspectCsv diz a rede e o número de superfícies", () => {
+  const file = path.join(tmp(), "geo.csv");
+  fs.writeFileSync(file, "x,y,z,nx,ny,nz,pt\n0,0,0,0,0,0,1\n4,6,8,1,0,0,3\n");
+  assert.deepEqual(inspectCsv(file), { size: [5, 7, 9], surfaces: 2 });
+  assert.match(inspectCsv(`${file}x`).error, /fileNotFound/);
 });

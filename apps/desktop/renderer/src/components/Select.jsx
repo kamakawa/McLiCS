@@ -222,7 +222,7 @@ const cs = {
     transition: "border-color 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1)",
   },
   triggerOpen: {
-    borderColor: "rgba(230,57,70,0.55)",
+    border: "1px solid rgba(230,57,70,0.55)",
     boxShadow:
       "0 0 0 1px rgba(230,57,70,0.45), 0 0 14px 3px rgba(230,57,70,0.35), 0 0 30px 8px rgba(230,57,70,0.18)",
   },
