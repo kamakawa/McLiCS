@@ -43,8 +43,10 @@ const tmpColorA = new THREE.Color();
 const tmpColorB = new THREE.Color();
 const tmpColorOut = new THREE.Color();
 
-function sequentialColor(t) {
-  const c = Math.min(1, Math.max(0, t));
+// No tema escuro a rampa se inverte (e para antes do azul-marinho), para o valor alto ser sempre o mais visível.
+function sequentialColor(t, dark) {
+  const v = Math.min(1, Math.max(0, t));
+  const c = dark ? (1 - v) * 0.8 : v;
   let i = 0;
   while (i < SEQUENTIAL_STOPS.length - 2 && c > SEQUENTIAL_STOPS[i + 1].t) i++;
   const a = SEQUENTIAL_STOPS[i];
@@ -312,7 +314,7 @@ export default function DirectorField3DViewer({
       mesh.setMatrixAt(k, tmpMatrix);
 
       const isDefect = highlightDefects && s[i] < DEFECT_THRESHOLD;
-      const color = isDefect ? tmpColorOut.setHex(DEFECT_HEX) : sequentialColor(axis < 0 ? s[i] : Math.abs(directors[i * 3 + axis]));
+      const color = isDefect ? tmpColorOut.setHex(DEFECT_HEX) : sequentialColor(axis < 0 ? s[i] : Math.abs(directors[i * 3 + axis]), theme === "dark");
       mesh.setColorAt(k, color);
     }
 
@@ -337,7 +339,7 @@ export default function DirectorField3DViewer({
     // effect still reads the current `clip` value whenever it runs for a
     // real data/filter change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [parsed, filter, highlightDefects, onlyDefects, colorBy, showArrows]);
+  }, [parsed, filter, highlightDefects, onlyDefects, colorBy, showArrows, theme]);
 
   /* ---- clip sliders only move the existing planes, no rebuild needed ---- */
   useEffect(() => {
@@ -434,7 +436,7 @@ export default function DirectorField3DViewer({
 
       <div style={s.legendRow}>
         <div style={s.legendLabel}>{colorBy === "S" ? t("directorLegendOrder") : t("legendAxis", { axis: colorBy })}</div>
-        <div style={s.legendGradient} />
+        <div style={{ ...s.legendGradient, ...(theme === "dark" ? s.legendGradientDark : null) }} />
         <div style={s.legendEnds}>
           <span>{t("directorLegendLow")}</span>
           <span>{t("directorLegendHigh")}</span>
@@ -558,6 +560,10 @@ const s = {
     background:
       "linear-gradient(90deg, #cde2fb, #9ec5f4, #6da7ec, #3987e5, #256abf, #184f95, #0d366b)",
     border: "1px solid var(--border-soft)",
+  },
+
+  legendGradientDark: {
+    background: "linear-gradient(90deg, #1b5599, #256abf, #3987e5, #6da7ec, #9ec5f4, #cde2fb)",
   },
 
   legendEnds: { display: "flex", gap: 6 },
