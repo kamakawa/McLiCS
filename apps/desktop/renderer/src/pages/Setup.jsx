@@ -23,6 +23,17 @@ import { SHAPES, buildGeometry, geometryError, geometryParams } from "../utils/g
 
 const api = window.mclics;
 
+// Seções do formulário e os campos de cada uma.
+const SECTIONS = {
+  secLattice: ["Nx", "Ny", "Nz", "geometry", "boundary_file", "xbound", "ybound", "zbound"],
+  secSurfaces: [],
+  secPotential: ["potential", "A", "B1", "C", "k11", "k22", "k33", "p0"],
+  secEvolution: ["evol", "Ti", "Tf", "dT", "MCT", "MCS", "MCQ", "fn", "first_file", "seed"],
+  secField: ["elecX", "elecY", "elecZ", "elecA", "elecP", "Ei", "Ef", "dE"],
+  secIc: ["ic", "ic_file", "theta_0", "phi_0", "p0_i"],
+  secOutput: ["radial"],
+};
+
 // Lê o CSV indicado no campo e devolve o tamanho da rede e as superfícies que ele descreve.
 function useCsvInfo(filePath) {
   const [read, setRead] = useState({ path: "", info: null });
@@ -126,7 +137,6 @@ export default function Setup() {
         value={p[key]}
         onChange={(v) => setField(key, v)}
         error={text(validation.errors[key])}
-        compact
         {...props}
       />
     ) : null;
@@ -141,76 +151,85 @@ export default function Setup() {
         onChange={(v) => setField(key, v)}
         options={prefix ? OPTIONS[key].map((o) => ({ value: o, label: t(`${prefix}_${o}`) })) : OPTIONS[key]}
         error={text(validation.errors[key])}
+        wide={!!prefix}
       />
     ) : null;
 
   const filePicker = (key, info, infoKey) => (
-    <div style={s.fileRow}>
-      <div style={s.fileInput}>{input(key, { compact: false, placeholder: "/…/file.csv" })}</div>
-      <button type="button" style={s.btnGhost} className="ui-hover" onClick={() => pickFile(key)} disabled={!api}>
-        {t("chooseFile")}
-      </button>
+    <div className="field full">
+      <div className="row" style={{ alignItems: "flex-end", flexWrap: "nowrap" }}>
+        <div style={{ flex: 1, minWidth: 0 }}>{input(key, { placeholder: "/…/file.csv" })}</div>
+        <button type="button" className="btn" onClick={() => pickFile(key)} disabled={!api}>
+          {t("chooseFile")}
+        </button>
+      </div>
       {info?.size ? (
-        <div style={s.fileInfo}>{t(infoKey, { size: info.size.join(" × "), n: info.surfaces })}</div>
+        <div className="muted small">{t(infoKey, { size: info.size.join(" × "), n: info.surfaces })}</div>
       ) : null}
     </div>
   );
 
+  // Seções com algum campo inválido, para marcar no índice.
+  const bad = (id) => (id === "secSurfaces" ? validation.anchorErrors.some((e) => Object.keys(e).length) : SECTIONS[id].some((key) => validation.errors[key]));
+
   return (
-    <div style={s.page}>
-      <div style={s.container}>
-        <div style={s.header}>
-          <div style={s.headerLeft}>
-            <button style={s.btnGhost} className="ui-hover" onClick={() => nav("/")}>
-              <span style={s.btnGhostIcon}><ChevronLeftIcon /></span>
-              {t("back")}
-            </button>
-
-            <div>
-              <div style={s.hTitle}>{t("projectSetup")}</div>
-              <div style={s.hSub}>{t("projectSetupSub")}</div>
-            </div>
-          </div>
-
-          <div style={s.headerRight}>
-            <button
-              style={{ ...s.btnGhost, ...(showHelpGuide ? s.btnGhostActive : null) }}
-              className="ui-hover"
-              onClick={() => setShowHelpGuide((v) => !v)}
-            >
-              {showHelpGuide ? helpUi.guideButtonHide : helpUi.guideButtonShow}
-            </button>
-
-            <button style={s.btnGhost} className="ui-hover" onClick={exportParam}>
-              {t("exportParameters")}
-            </button>
+    <div className="page">
+      <div className="page-head">
+        <div className="row" style={{ gap: 14, alignItems: "flex-start", flexWrap: "nowrap" }}>
+          <button type="button" className="btn quiet icon" onClick={() => nav("/")} title={t("back")} aria-label={t("back")}>
+            <ChevronLeftIcon />
+          </button>
+          <div>
+            <h1>{t("projectSetup")}</h1>
+            <p className="muted">{t("projectSetupSub")}</p>
           </div>
         </div>
 
-        {runError ? (
-          <div style={s.errorPanel} role="alert">
-            <div style={s.errorPanelTitle}>{t("lastRunFailed")}</div>
-            <pre style={s.errorText}>{runError}</pre>
-          </div>
-        ) : null}
+        <div className="row">
+          <button type="button" className="btn" onClick={() => setShowHelpGuide((v) => !v)}>
+            {showHelpGuide ? helpUi.guideButtonHide : helpUi.guideButtonShow}
+          </button>
+          <button type="button" className="btn" onClick={exportParam}>
+            {t("exportParameters")}
+          </button>
+        </div>
+      </div>
 
-        {p.ignored?.length ? (
-          <div style={s.notice}>{t("ignoredLines", { list: p.ignored.join(" · ") })}</div>
-        ) : null}
+      {runError ? (
+        <div className="notice error" role="alert">
+          <h3>{t("lastRunFailed")}</h3>
+          <pre>{runError}</pre>
+        </div>
+      ) : null}
 
-        {showHelpGuide ? (
-          <div style={s.helpGuide}>
-            <ParameterHelpPanel />
-          </div>
-        ) : null}
+      {p.ignored?.length ? (
+        <div className="notice">{t("ignoredLines", { list: p.ignored.join(" · ") })}</div>
+      ) : null}
 
-        <Section title={t("secLattice")}>
-          <Row cols={3}>
+      {showHelpGuide ? <ParameterHelpPanel /> : null}
+
+      <div className="setup">
+        <nav className="setup-nav" aria-label={t("projectSetup")}>
+          {Object.keys(SECTIONS).map((id) => (
+            <button
+              key={id}
+              type="button"
+              className={bad(id) ? "has-error" : undefined}
+              onClick={() => document.getElementById(id).scrollIntoView({ behavior: "smooth" })}
+            >
+              {t(id)}
+            </button>
+          ))}
+        </nav>
+
+        <div className="setup-form">
+        <Section id="secLattice">
+          <Row>
             {input("Nx")}
             {input("Ny")}
             {input("Nz")}
+            {select("geometry", "opt")}
           </Row>
-          <Row cols={2}>{select("geometry", "opt")}</Row>
           {p.geometry === "custom" ? (
             <>
               {filePicker("boundary_file", geometryInfo, "fileInfo")}
@@ -220,15 +239,15 @@ export default function Setup() {
               />
             </>
           ) : null}
-          <Row cols={3}>
+          <Row>
             {select("xbound")}
             {select("ybound")}
             {select("zbound")}
           </Row>
         </Section>
 
-        <Section title={t("secSurfaces")}>
-          {anchors.length === 0 ? <div style={s.anchorHint}>{t("noSurfaces")}</div> : null}
+        <Section id="secSurfaces">
+          {anchors.length === 0 ? <div className="muted">{t("noSurfaces")}</div> : null}
           {anchors.map((a, idx) => {
             const errors = validation.anchorErrors[idx] || {};
             const where =
@@ -240,16 +259,16 @@ export default function Setup() {
                 value={a[key]}
                 onChange={(v) => setAnchor(idx, { [key]: v })}
                 error={text(errors[key])}
-                compact
               />
             );
 
             return (
-              <div key={idx} style={s.anchorCard}>
-                <div style={s.anchorTitle}>
-                  {t("surfaceN", { n: idx })} <span style={s.anchorSub}>· {where}</span>
+              <div key={idx} className="surface">
+                <div className="row" style={{ alignItems: "baseline" }}>
+                  <h3>{t("surfaceN", { n: idx })}</h3>
+                  <span className="muted">{where}</span>
                 </div>
-                <Row cols={4}>
+                <Row>
                   <SelectField
                     label="anchoring_type"
                     helpKey="anchoring_type"
@@ -262,15 +281,15 @@ export default function Setup() {
                   {ANGLE_TYPES.has(a.type) ? anchorInput("theta_s") : null}
                   {ANGLE_TYPES.has(a.type) ? anchorInput("phi_s") : null}
                 </Row>
-                <div style={s.anchorHint}>{t(`anc_${a.type.replace("_ghrl", "")}`)}</div>
+                <div className="muted small">{t(`anc_${a.type.replace("_ghrl", "")}`)}</div>
               </div>
             );
           })}
         </Section>
 
-        <Section title={t("secPotential")}>
-          <Row cols={2}>{select("potential", "opt")}</Row>
-          <Row cols={4}>
+        <Section id="secPotential">
+          <Row>
+            {select("potential", "opt")}
             {input("A")}
             {input("B1")}
             {input("C")}
@@ -281,14 +300,14 @@ export default function Setup() {
           </Row>
         </Section>
 
-        <Section title={t("secEvolution")}>
-          <Row cols={2}>{select("evol", "opt")}</Row>
-          <Row cols={3}>
+        <Section id="secEvolution">
+          <Row>
+            {select("evol", "opt")}
             {input("Ti")}
             {input("Tf")}
             {input("dT")}
           </Row>
-          <Row cols={3}>
+          <Row>
             {input("MCT")}
             {input("MCS")}
             {input("MCQ")}
@@ -298,33 +317,33 @@ export default function Setup() {
           </Row>
         </Section>
 
-        <Section title={t("secField")} sub={p.evol === "electric" ? t("secFieldSub") : `${t("secFieldSub")} ${t("secFieldFixed")}`}>
-          <Row cols={3}>
+        <Section id="secField" sub={p.evol === "electric" ? t("secFieldSub") : `${t("secFieldSub")} ${t("secFieldFixed")}`}>
+          <Row>
             {input("elecX")}
             {input("elecY")}
             {input("elecZ")}
             {input("elecA")}
             {input("elecP")}
           </Row>
-          <Row cols={3}>
+          <Row>
             {input("Ei")}
             {input("Ef")}
             {input("dE")}
           </Row>
         </Section>
 
-        <Section title={t("secIc")}>
-          <Row cols={2}>{select("ic", "opt")}</Row>
+        <Section id="secIc">
+          <Row>{select("ic", "opt")}</Row>
           {p.ic === "ic_file" ? filePicker("ic_file", icInfo, "fileInfoIc") : null}
-          <Row cols={3}>
+          <Row>
             {input("theta_0")}
             {input("phi_0")}
             {input("p0_i")}
           </Row>
         </Section>
 
-        <Section title={t("secOutput")}>
-          <Row cols={2}>
+        <Section id="secOutput">
+          <Row>
             <SelectField
               label="radial"
               helpKey="radial"
@@ -335,154 +354,58 @@ export default function Setup() {
                 ...OPTIONS.radial.map((o) => ({ value: o, label: t(`rad_${o}`) })),
               ]}
               error={text(validation.errors.radial)}
+              wide
             />
           </Row>
         </Section>
+        </div>
 
-        {errorList.length ? (
-          <div style={s.errorPanel}>
-            <div style={s.errorPanelTitle}>{t("invalidFields")}</div>
-            <ul style={s.errorList}>
-              {errorList.map((msg, idx) => (
-                <li key={idx}>{msg}</li>
+        <aside className="setup-run">
+          <h2>{t("runSimulation")}</h2>
+          {validation.ok && size ? (
+            <div className="run-size">
+              {t("runSizeInfo", {
+                sites: size.sites.toLocaleString(lang),
+                points: size.points.toLocaleString(lang),
+                sweeps: size.sweeps.toLocaleString(lang),
+              })
+                .split(" · ")
+                .map((line) => (
+                  <div key={line}>{line}</div>
+                ))}
+            </div>
+          ) : null}
+
+          {errorList.length ? (
+            <div className="notice error">
+              <h3>{t("invalidFields")}</h3>
+              <ul>
+                {errorList.map((msg, idx) => (
+                  <li key={idx}>{msg}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {validation.warnings.length ? (
+            <div className="notice">
+              <h3>{t("warningsTitle")}</h3>
+              {validation.warnings.map((w) => (
+                <div key={w.key}>{text(w)}</div>
               ))}
-            </ul>
-          </div>
-        ) : null}
+            </div>
+          ) : null}
 
-        {validation.warnings.length ? (
-          <div style={s.notice}>
-            <b>{t("warningsTitle")}</b>
-            {validation.warnings.map((w) => (
-              <div key={w.key}>{text(w)}</div>
-            ))}
-          </div>
-        ) : null}
-
-        <div style={s.footer}>
-          <div style={s.footerLeft}>
-            <div style={s.footerTitle}>{t("runSimulation")}</div>
-            {!validation.ok ? (
-              <div style={s.fieldError}>
-                {t("invalidFields")}
-                {Object.keys(validation.errors).length ? `: ${Object.keys(validation.errors).join(", ")}` : ""}
-              </div>
-            ) : size ? (
-              <div style={s.footerSub}>
-                {t("runSizeInfo", {
-                  sites: size.sites.toLocaleString(lang),
-                  points: size.points.toLocaleString(lang),
-                  sweeps: size.sweeps.toLocaleString(lang),
-                })}
-              </div>
-            ) : null}
-          </div>
-
-          <div style={s.runActions}>
-            <button style={s.runCPU} className="ui-hover" onClick={() => run("cpu")} disabled={!validation.ok || starting}>
-              {t("runCPU")}
-            </button>
-            <button
-              style={s.runGPU}
-              className="ui-hover"
-              onClick={() => run("gpu")}
-              disabled={!validation.ok || starting}
-            >
+          <div className="run-actions">
+            <button type="button" className="btn primary" onClick={() => run("gpu")} disabled={!validation.ok || starting}>
               {t("runGPU")}
             </button>
+            <button type="button" className="btn" onClick={() => run("cpu")} disabled={!validation.ok || starting}>
+              {t("runCPU")}
+            </button>
           </div>
-        </div>
+        </aside>
       </div>
-
-      <style>{`
-        .ui-hover{
-          transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1);
-        }
-
-        .ui-hover:hover{
-          transform: translateY(-1px);
-          box-shadow: var(--shadow-soft);
-        }
-
-        .ui-hover:disabled,
-        .ui-hover:disabled:hover{
-          transform:none;
-          box-shadow:none !important;
-          cursor:not-allowed !important;
-          opacity:0.45;
-        }
-
-        .setup-input{
-          transition: border-color 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1), transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
-        }
-
-        .setup-input:hover{
-          border-color: var(--line);
-        }
-
-        @media (max-width: 1180px){
-          .setup-grid-4{
-            grid-template-columns: repeat(2, minmax(180px, 1fr)) !important;
-          }
-        }
-
-        @media (max-width: 920px){
-          .setup-grid-3{
-            grid-template-columns: repeat(2, minmax(180px, 1fr)) !important;
-          }
-
-          .setup-grid-2{
-            grid-template-columns: 1fr !important;
-          }
-        }
-
-        @media (max-width: 700px){
-          .setup-grid-4,
-          .setup-grid-3,
-          .setup-grid-2{
-            grid-template-columns: 1fr !important;
-          }
-        }
-
-        /* =========================
-              FIX PARAMETER GUIDE DARK
-            ========================= */
-
-            div[style*="isolation: isolate"] * {
-              color: var(--text-main) !important;
-            }
-
-            /* textos secundários */
-            div[style*="isolation: isolate"] p,
-            div[style*="isolation: isolate"] span,
-            div[style*="isolation: isolate"] li {
-              color: var(--muted) !important;
-            }
-
-            /* títulos */
-            div[style*="isolation: isolate"] h1,
-            div[style*="isolation: isolate"] h2,
-            div[style*="isolation: isolate"] h3,
-            div[style*="isolation: isolate"] strong {
-              color: var(--text-main) !important;
-            }
-
-            /* blocos */
-            div[style*="isolation: isolate"] div {
-              background: transparent !important;
-              border-color: var(--border-color) !important;
-            }
-
-            /* código */
-            div[style*="isolation: isolate"] code,
-            div[style*="isolation: isolate"] pre {
-              background: var(--bg-surface-2) !important;
-              color: var(--text-main) !important;
-              border: 1px solid var(--border-color) !important;
-              border-radius: 10px;
-              padding: 6px 8px;
-            }
-      `}</style>
     </div>
   );
 }
@@ -507,17 +430,18 @@ function GeometryBuilder({ onCreate, onError }) {
   };
 
   const dim = (key, label) => (
-    <Input label={t(label)} value={dims[key]} onChange={(v) => setDims((prev) => ({ ...prev, [key]: v }))} compact />
+    <Input label={t(label)} value={dims[key]} onChange={(v) => setDims((prev) => ({ ...prev, [key]: v }))} />
   );
 
   return (
-    <div style={s.anchorCard}>
+    <div className="surface">
       <div>
-        <div style={s.anchorTitle}>{t("geoTitle")}</div>
-        <div style={s.anchorSub}>{t("geoSub")}</div>
+        <h3>{t("geoTitle")}</h3>
+        <div className="muted small">{t("geoSub")}</div>
       </div>
-      <Row cols={4}>
+      <Row>
         <SelectField
+          wide
           label={t("geoShape")}
           value={shape}
           onChange={setShape}
@@ -527,9 +451,9 @@ function GeometryBuilder({ onCreate, onError }) {
         {shape !== "cylinder" ? dim("Ri", "geoRi") : null}
         {shape !== "sphere_shell" ? dim("L", "geoL") : null}
       </Row>
-      {error ? <div style={s.fieldError}>{t(error)}</div> : null}
+      {error ? <div className="field-error">{t(error)}</div> : null}
       <div>
-        <button type="button" style={s.btnGhost} className="ui-hover" onClick={create} disabled={!!error || !api}>
+        <button type="button" className="btn" onClick={create} disabled={!!error || !api}>
           {t("geoCreate")}
         </button>
       </div>
@@ -537,360 +461,55 @@ function GeometryBuilder({ onCreate, onError }) {
   );
 }
 
-function Section({ title, sub, children }) {
+function Section({ id, sub, children }) {
+  const { t } = useUi();
   return (
-    <section style={s.section}>
+    <section id={id} className="form-section">
       <div>
-        <div style={s.sectionTitle}>{title}</div>
-        {sub ? <div style={s.hSub}>{sub}</div> : null}
+        <h2>{t(id)}</h2>
+        {sub ? <p className="muted small">{sub}</p> : null}
       </div>
       {children}
     </section>
   );
 }
 
-function Row({ cols = 2, children }) {
-  if (!Children.toArray(children).length) return null;
+function Row({ children }) {
+  return Children.toArray(children).length ? <div className="fields">{children}</div> : null;
+}
 
-  const cls =
-    cols === 4 ? "setup-grid-4" : cols === 3 ? "setup-grid-3" : "setup-grid-2";
-
-  const gridTemplateColumns =
-    cols === 4
-      ? "repeat(4, minmax(180px, 1fr))"
-      : cols === 3
-      ? "repeat(3, minmax(180px, 1fr))"
-      : "repeat(2, minmax(240px, 1fr))";
-
+function Label({ label, helpKey }) {
   return (
-    <div
-      className={cls}
-      style={{
-        display: "grid",
-        gap: 14,
-        gridTemplateColumns,
-        alignItems: "start",
-      }}
-    >
-      {children}
+    <div className="field-label">
+      {label}
+      {helpKey ? <ParamHelp paramKey={helpKey} /> : null}
     </div>
   );
 }
 
-function Input({
-  label,
-  helpKey,
-  value,
-  onChange,
-  placeholder,
-  compact = false,
-  error,
-  disabled = false,
-}) {
+function Input({ label, helpKey, value, onChange, placeholder, error }) {
   return (
-    <label style={s.field}>
-      <div style={s.labelRow}>
-        <div style={s.labelGroup}>
-          <div style={s.label}>{label}</div>
-          {helpKey ? <ParamHelp paramKey={helpKey} /> : null}
-        </div>
-      </div>
-
+    <label className="field">
+      <Label label={label} helpKey={helpKey} />
       <input
         value={value ?? ""}
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
-        style={{
-          ...(compact ? s.inputCompact : s.input),
-          ...(error ? s.inputError : null),
-          ...(disabled ? s.inputDisabled : null),
-        }}
-        className="setup-input"
-        disabled={disabled}
+        className={error ? "input invalid" : "input"}
+        aria-invalid={!!error}
       />
-
-      {error ? <div style={s.fieldError}>{error}</div> : null}
+      {error ? <div className="field-error">{error}</div> : null}
     </label>
   );
 }
 
-function SelectField({
-  label,
-  helpKey,
-  value,
-  onChange,
-  options,
-  placeholder,
-  compact = false,
-  error,
-}) {
+// `wide` para as opções que trazem uma descrição.
+function SelectField({ label, helpKey, value, onChange, options, error, wide = false }) {
   return (
-    <label style={s.field}>
-      <div style={s.labelRow}>
-        <div style={s.labelGroup}>
-          <div style={s.label}>{label}</div>
-          {helpKey ? <ParamHelp paramKey={helpKey} /> : null}
-        </div>
-      </div>
-
-      <Select
-        value={value}
-        onChange={onChange}
-        options={options}
-        placeholder={placeholder}
-        compact={compact}
-        error={!!error}
-        title={label}
-      />
-
-      {error ? <div style={s.fieldError}>{error}</div> : null}
+    <label className={wide ? "field wide" : "field"}>
+      <Label label={label} helpKey={helpKey} />
+      <Select value={value} onChange={onChange} options={options} error={!!error} title={label} />
+      {error ? <div className="field-error">{error}</div> : null}
     </label>
   );
 }
-
-const s = {
-  page: { display: "grid", padding: 20 },
-  container: { width: "100%", maxWidth: 1220, margin: "0 auto", display: "grid", gap: 18 },
-  header: {
-    background: "var(--panel)",
-    border: "1px solid var(--border-soft)",
-    borderRadius: 22,
-    boxShadow: "var(--shadow-soft)",
-    padding: 18,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 14,
-    flexWrap: "wrap",
-  },
-  headerLeft: { display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" },
-  headerRight: { display: "flex", gap: 10, flexWrap: "wrap" },
-  hTitle: { fontSize: 20, fontWeight: 950, letterSpacing: "-0.03em" },
-  hSub: { marginTop: 3, fontSize: 12, color: "var(--muted)", fontWeight: 700 },
-
-  section: {
-    background: "var(--panel)",
-    border: "1px solid var(--border-soft)",
-    borderRadius: 22,
-    boxShadow: "var(--shadow-soft)",
-    padding: 18,
-    display: "grid",
-    gap: 14,
-  },
-  sectionTitle: { fontWeight: 950, letterSpacing: "-0.02em", fontSize: 16 },
-
-  field: { display: "grid", gap: 7, minWidth: 0 },
-  labelRow: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "flex-start",
-    gap: 8,
-    minHeight: 18,
-  },
-  label: {
-    fontSize: 12,
-    color: "var(--muted)",
-    fontWeight: 850,
-    paddingLeft: 2,
-    display: "flex",
-    alignItems: "center",
-    gap: 6,
-    minWidth: 0,
-  },
-
-  input: {
-    width: "100%",
-    minWidth: 0,
-    height: 46,
-    border: "1px solid var(--border-color)",
-    background: "var(--bg-surface-2)",
-    color: "var(--text-main)",
-    borderRadius: 14,
-    padding: "0 14px",
-    outline: "none",
-    fontWeight: 700,
-    fontSize: 14,
-    boxSizing: "border-box",
-  },
-  inputCompact: {
-    width: "100%",
-    maxWidth: 220,
-    minWidth: 0,
-    height: 46,
-    border: "1px solid var(--border-color)",
-    background: "var(--bg-surface-2)",
-    color: "var(--text-main)",
-    borderRadius: 14,
-    padding: "0 12px",
-    outline: "none",
-    fontWeight: 700,
-    fontSize: 14,
-    boxSizing: "border-box",
-  },
-  inputError: {
-    border: "1px solid rgba(230,57,70,0.45)",
-    boxShadow: "0 0 0 3px rgba(230,57,70,0.10)",
-  },
-  inputDisabled: {
-    opacity: 0.55,
-    cursor: "not-allowed",
-  },
-  fieldError: {
-    fontSize: 11,
-    color: "var(--bad)",
-    fontWeight: 800,
-    lineHeight: 1.4,
-  },
-
-  btnGhost: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: 8,
-    border: "1px solid var(--border-color)",
-    background: "var(--bg-surface-2)",
-    color: "var(--text-main)",
-    borderRadius: 14,
-    padding: "10px 13px",
-    cursor: "pointer",
-    fontWeight: 900,
-    transition: "transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1)",
-  },
-  btnGhostIcon: {
-    display: "grid",
-    placeItems: "center",
-  },
-  btnGhostActive: {
-    border: "1px solid rgba(230,57,70,0.22)",
-    boxShadow: "0 12px 24px rgba(230,57,70,0.12)",
-  },
-
-  anchorCard: {
-    border: "1px solid var(--border-color)",
-    borderRadius: 18,
-    padding: 14,
-    display: "grid",
-    gap: 12,
-    background: "var(--bg-surface-2)",
-  },
-  anchorTitle: { fontWeight: 950 },
-  anchorSub: {
-    fontSize: 12,
-    color: "var(--muted)",
-    fontWeight: 700,
-    marginTop: 2,
-  },
-  anchorHint: {
-    fontSize: 12,
-    color: "var(--muted)",
-    fontWeight: 700,
-    lineHeight: 1.45,
-  },
-
-
-  footer: {
-    position: "sticky",
-    bottom: 0,
-    zIndex: 5,
-    background: "var(--surface-2)",
-    backdropFilter: "blur(var(--glass-blur))",
-    WebkitBackdropFilter: "blur(var(--glass-blur))",
-    border: "1px solid var(--border-soft)",
-    borderRadius: 22,
-    boxShadow: "var(--shadow)",
-    padding: 16,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 14,
-    flexWrap: "wrap",
-  },
-  footerLeft: { display: "grid", gap: 3 },
-  footerTitle: { fontWeight: 950 },
-  footerSub: { fontSize: 12, color: "var(--muted)", fontWeight: 700 },
-  runActions: { display: "flex", gap: 10, flexWrap: "wrap" },
-  runCPU: {
-    border: "1px solid var(--border-color)",
-    background: "var(--bg-surface-2)",
-    color: "var(--text-main)",
-    borderRadius: 14,
-    padding: "11px 15px",
-    cursor: "pointer",
-    fontWeight: 950,
-    transition: "transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1)",
-    boxShadow: "var(--shadow-soft)",
-  },
-  runGPU: {
-    border: "1px solid rgba(230,57,70,0.25)",
-    background: "linear-gradient(165deg, rgba(235,68,80,1), rgba(190,30,44,1))",
-    color: "white",
-    borderRadius: 14,
-    padding: "11px 15px",
-    cursor: "pointer",
-    fontWeight: 950,
-    transition: "transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1)",
-    boxShadow: "0 14px 30px rgba(230,57,70,0.20)",
-  },
-
-  errorPanel: {
-    border: "1px solid rgba(230,57,70,0.24)",
-    background: "rgba(230,57,70,0.08)",
-    borderRadius: 18,
-    padding: 16,
-    display: "grid",
-    gap: 8,
-  },
-  errorPanelTitle: { fontWeight: 950, color: "var(--text-main)" },
-  errorText: {
-    margin: 0,
-    whiteSpace: "pre-wrap",
-    maxHeight: 220,
-    overflow: "auto",
-    fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-    fontSize: 12,
-  },
-
-  notice: {
-    border: "1px solid rgba(245,158,11,0.45)",
-    background: "rgba(245,158,11,0.12)",
-    borderRadius: 18,
-    padding: "12px 16px",
-    display: "grid",
-    gap: 4,
-    fontSize: 13,
-    fontWeight: 700,
-  },
-
-  fileRow: { display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap" },
-  fileInput: { flex: 1, minWidth: 260 },
-  fileInfo: { flexBasis: "100%", fontSize: 12, fontWeight: 800, color: "var(--muted)" },
-
-  errorList: {
-    margin: 0,
-    paddingLeft: 20,
-    color: "var(--text-main)",
-    fontWeight: 750,
-    lineHeight: 1.55,
-  },
-
-  labelGroup: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: 6,
-    minWidth: 0,
-    flexWrap: "wrap",
-  },
-
-  helpGuide: {
-    background: "var(--panel)",
-    border: "1px solid var(--border-soft)",
-    borderRadius: 22,
-    padding: 16,
-    boxShadow: "var(--shadow-soft)",
-
-    /* 🔥 ISSO AQUI RESOLVE O DARK */
-    color: "var(--text-main)",
-
-    /* força herança correta */
-    isolation: "isolate",
-  },
-};

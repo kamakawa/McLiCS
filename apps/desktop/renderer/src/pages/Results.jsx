@@ -6,8 +6,9 @@ import Summary from "./Summary";
 import BandChart from "../components/BandChart.jsx";
 import CompareRuns from "../components/CompareRuns.jsx";
 import DirectorFieldPanel from "../components/DirectorFieldPanel.jsx";
+import { ChevronLeftIcon, ChevronRightIcon } from "../components/Icons.jsx";
 import Select from "../components/Select.jsx";
-import { axisLabel, quantityHint, quantityLabel } from "../utils/describe.js";
+import { axisLabel, quantityHint, quantityLabel, runTitle } from "../utils/describe.js";
 import { downloadText } from "../utils/download.js";
 import { sweepPoints } from "../utils/params.js";
 import { availableCharts, canComputeHeatCapacity } from "../utils/poData.js";
@@ -73,19 +74,19 @@ export default function Results() {
 
   let content;
   if (!workdir) {
-    content = <div style={s.message}>{t("noRunSelected")}</div>;
+    content = <div className="message">{t("noRunSelected")}</div>;
   } else if (run.status === "loading") {
-    content = <div style={s.message} role="status">{t("loadingResults")}</div>;
+    content = <div className="message" role="status">{t("loadingResults")}</div>;
   } else if (run.status === "error") {
     content = (
-      <div style={s.message} role="alert">
+      <div className="message" role="alert">
         <div>{t("resultsError")}</div>
-        <div style={s.panelSub}>{run.error}</div>
-        <button style={{ ...s.btn, marginTop: 12 }} onClick={run.retry}>{t("retry")}</button>
+        <div className="small">{run.error}</div>
+        <button className="btn" style={{ marginTop: 12 }} onClick={run.retry}>{t("retry")}</button>
       </div>
     );
   } else if (DATA_TABS.has(tab) && !table) {
-    content = <div style={s.message}>{t("noPoints")}</div>;
+    content = <div className="message">{t("noPoints")}</div>;
   } else if (tab === "summary") {
     content = <Summary table={table} params={params} />;
   } else if (tab === "plots") {
@@ -106,115 +107,93 @@ export default function Results() {
     content = <FilesTab workdir={workdir} files={files} />;
   } else {
     content = (
-      <div style={s.panel}>
-        <div style={s.panelTitle}>{t("notes")}</div>
-        <div style={s.panelSub}>{t("notesSub")}</div>
+      <section className="stack" style={{ maxWidth: 960 }}>
+        <div>
+          <h2>{t("notes")}</h2>
+          <p className="muted">{t("notesSub")}</p>
+        </div>
 
         <textarea
-          style={s.textarea}
+          className="input"
+          style={{ minHeight: "46vh" }}
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           placeholder={t("notesPlaceholder")}
         />
 
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 10 }}>
-          <button className="ui-hover" style={s.btnGhost} onClick={() => setNotes("")} title={t("clearNotesTitle")}>
-            {t("clear")}
-          </button>
+        <div className="row">
           <button
-            className="ui-hover"
-            style={s.btnPrimary}
+            type="button"
+            className="btn primary"
             onClick={exportPDF}
             disabled={!table || exporting}
             title={t("generatePdfTitle")}
           >
             {t("generatePdf")}
           </button>
+          <button type="button" className="btn quiet" onClick={() => setNotes("")} title={t("clearNotesTitle")}>
+            {t("clear")}
+          </button>
         </div>
-      </div>
+      </section>
     );
   }
 
   return (
-    <div style={s.page}>
-      <div style={s.top}>
-        <div style={s.brand}>
-          <div style={s.dot} />
-          <div>
-            <div style={s.brandTitle}>{t("results")}</div>
-            <div
-              style={{
-                ...s.brandSub,
-                ...(runLabel ? { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" } : null),
-              }}
-              title={workdir || ""}
-            >
-              {runLabel || t("appSubtitle")}
-            </div>
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <h1>{t("results")}</h1>
+          <div className="muted row" title={workdir || ""}>
+            {params ? <span>{runTitle(t, lang, { params, startedAt: 0 }).kind}</span> : null}
+            <span className="mono">{runLabel}</span>
           </div>
         </div>
 
-        <div style={s.topActions}>
-          <button
-            style={s.btn}
-            className="ui-hover"
-            onClick={() => nav("/setup", { state: { params } })}
-            disabled={!params}
-          >
-            {t("editAndRerun")}
-          </button>
-          <button style={s.btn} className="ui-hover" onClick={() => nav("/")}>
+        <div className="row">
+          <button type="button" className="btn quiet" onClick={() => nav("/")}>
             {t("home")}
           </button>
           <button
-            style={s.btnPrimary}
-            className="ui-hover"
+            type="button"
+            className="btn"
             onClick={() => api?.openRunFolder?.(workdir)}
             disabled={!api || !workdir}
             title={t("openRunFolder")}
           >
             {t("openFolder")}
           </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => nav("/setup", { state: { params } })}
+            disabled={!params}
+          >
+            {t("editAndRerun")}
+          </button>
         </div>
       </div>
 
-      <div style={s.headerCard}>
-        <div style={s.tabsCentered}>
-          {[
-            ["summary", "summary"],
-            ["plots", "plots"],
-            ["director", "directorTab"],
-            ["compare", "compare"],
-            ["files", "files"],
-            ["notes", "notesReport"],
-          ].map(([key, label]) => (
-            <Tab key={key} label={t(label)} active={tab === key} onClick={() => setTab(key)} />
-          ))}
-        </div>
-      </div>
+      <nav className="tabs">
+        {[
+          ["summary", "summary"],
+          ["plots", "plots"],
+          ["director", "directorTab"],
+          ["compare", "compare"],
+          ["files", "files"],
+          ["notes", "notesReport"],
+        ].map(([key, label]) => (
+          <button key={key} type="button" aria-current={tab === key ? "page" : undefined} onClick={() => setTab(key)}>
+            {t(label)}
+          </button>
+        ))}
+      </nav>
 
       {run.status === "ready" && total && done < total ? (
-        <div style={s.warn}>{t("partialRun", { done, total })}</div>
+        <div className="notice">{t("partialRun", { done, total })}</div>
       ) : null}
 
       {content}
-
-      <style>{`
-        .ui-hover{
-          transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1);
-        }
-        .ui-hover:hover{
-          transform: translateY(-1px);
-          box-shadow: var(--shadow-soft);
-        }
-        .ui-hover:disabled,
-        .ui-hover:disabled:hover{
-          transform:none;
-          box-shadow:none !important;
-          cursor:not-allowed !important;
-          opacity:0.45;
-        }
-      `}</style>
     </div>
   );
 }
@@ -224,12 +203,11 @@ export default function Results() {
 function PlotsTab({ table, params, paramKV }) {
   const { t } = useUi();
   const charts = availableCharts(table, params);
-  const accents = ["var(--red)", "var(--chart-2)"];
 
   return (
     <>
-      <div style={s.charts}>
-        {charts.map((c, i) => (
+      <div className="charts">
+        {charts.map((c) => (
           <BandChart
             key={c.id}
             title={quantityLabel(t, c.id)}
@@ -237,24 +215,23 @@ function PlotsTab({ table, params, paramKV }) {
             xLabel={axisLabel(t, table)}
             yLabel={c.symbol}
             series={c.series}
-            accent={accents[i % accents.length]}
             integerX={table.sweep === "block"}
           />
         ))}
       </div>
       {table.sweep === "temperature" && !canComputeHeatCapacity(table, params) ? (
-        <div style={s.panelSub}>{t("cvUnavailable")}</div>
+        <div className="muted">{t("cvUnavailable")}</div>
       ) : null}
 
-      <div style={s.grid2}>
-        <div style={s.panel}>
-          <div style={s.panelTitle}>{t("parametersParamTxt")}</div>
-          {paramKV.length ? <KVTable rows={paramKV} /> : <div style={s.warn}>{t("parseParamWarn")}</div>}
-        </div>
-        <div style={s.panel}>
-          <div style={s.panelTitle}>po.dat</div>
+      <div className="split data">
+        <section className="stack">
+          <h2>{t("parametersParamTxt")}</h2>
+          {paramKV.length ? <KVTable rows={paramKV} /> : <div className="notice">{t("parseParamWarn")}</div>}
+        </section>
+        <section className="stack">
+          <h2>po.dat</h2>
           <DataTable table={table} />
-        </div>
+        </section>
       </div>
     </>
   );
@@ -281,79 +258,62 @@ function FilesTab({ workdir, files }) {
   const table = useMemo(() => (/\.(dat|csv)$/i.test(file.name) ? parseTable(file.text) : null), [file]);
 
   return (
-    <div style={s.grid2}>
-      <div style={s.panel}>
-        <div style={s.panelTitle}>{t("files")}</div>
-        <div style={s.panelSub}>{t("filesSub")}</div>
-
-        <div style={s.fileList}>
+    <div className="split">
+      <section>
+        <h2>{t("files")}</h2>
+        <p className="muted small">{t("filesSub")}</p>
+        <div className="list file-list">
           {names.map((f) => (
             <button
               key={f}
-              style={{ ...s.fileItem, ...(f === selected ? s.fileItemActive : null) }}
-              className="ui-hover"
+              type="button"
+              className="list-row"
+              aria-current={f === selected || undefined}
               onClick={() => setSelected(f)}
             >
-              <span style={s.fileName}>{f}</span>
-              <span style={s.fileTag}>{tagFor(f)}</span>
+              <span>{f}</span>
+              <span className="muted small">{tagFor(f)}</span>
             </button>
           ))}
         </div>
-      </div>
+      </section>
 
-      <div style={s.panel}>
-        <div style={s.panelTitle}>{t("content")}</div>
-        <div style={s.panelSub}>
-          {selected || t("selectFile")} {file.truncated ? ` ${t("truncated")}` : ""}
+      <section className="stack">
+        <div>
+          <h2>{t("content")}</h2>
+          <p className="muted small">
+            {selected || t("selectFile")} {file.truncated ? ` ${t("truncated")}` : ""}
+          </p>
         </div>
-        {table ? <DataTable key={file.name} table={table} /> : <pre style={s.preTall}>{file.text || t("empty")}</pre>}
-      </div>
+        {table ? <DataTable key={file.name} table={table} /> : <pre className="pre">{file.text || t("empty")}</pre>}
+      </section>
     </div>
   );
 }
 
 /* ================== UI helpers ================== */
 
-function Tab({ label, active, onClick }) {
-  return (
-    <button
-      onClick={onClick}
-      style={{
-        ...s.tab,
-        ...(active ? s.tabActive : null),
-      }}
-      className="ui-hover"
-    >
-      {label}
-    </button>
-  );
-}
-
-function KVTable({ rows, hideValues = false }) {
+function KVTable({ rows }) {
   const { t } = useUi();
 
   return (
-    <div style={s.tableShell}>
-      <div style={{ ...s.tableToolbar, justifyContent: "flex-start" }}>
-        <div style={s.tablePill}>
-          {t("paramsCount")}: <b>{rows.length}</b>
-        </div>
+    <div>
+      <div className="table-bar">
+        <span className="muted">{t("paramsCount")}: {rows.length}</span>
       </div>
-
-      <div style={s.tableWrap2}>
-        <table style={s.table2}>
+      <div className="table-wrap">
+        <table>
           <thead>
             <tr>
-              <th style={{ ...s.th2, ...s.thStickyLeft }}>{t("key")}</th>
-              {!hideValues ? <th style={s.th2}>{t("value")}</th> : null}
+              <th>{t("key")}</th>
+              <th>{t("value")}</th>
             </tr>
           </thead>
-
           <tbody>
             {rows.map((r, i) => (
-              <tr key={i} style={i % 2 === 0 ? s.trEven2 : s.trOdd2}>
-                <td style={{ ...s.td2, ...s.tdStickyLeft }}>{r.key}</td>
-                {!hideValues ? <td style={s.td2}>{r.value}</td> : null}
+              <tr key={i}>
+                <td>{r.key}</td>
+                <td>{r.value}</td>
               </tr>
             ))}
           </tbody>
@@ -401,81 +361,54 @@ function DataTable({ table, maxRows = 200 }) {
   const downloadCSV = () => downloadText(t("tableCsvName"), toCSV(headers, filtered), "text/csv;charset=utf-8");
 
   return (
-    <div style={s.tableShell}>
-      <div style={s.tableToolbar}>
-        <div style={s.tableToolbarLeft}>
-          <div style={s.tablePill}>
-            {t("rows")}: <b>{filtered.length}</b>
-          </div>
-
-          <input
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              setPage(0);
-            }}
-            placeholder={t("search")}
-            style={s.tableSearch}
-          />
-
-          <Select
-            value={String(pageSize)}
-            onChange={(v) => {
-              setPageSize(Number(v));
-              setPage(0);
-            }}
-            size="sm"
-            options={[
-              { value: "50", label: t("perPage50") },
-              { value: "100", label: t("perPage100") },
-              { value: "200", label: t("perPage200") },
-            ]}
-          />
-        </div>
-
-        <div style={s.tableToolbarRight}>
-          <button style={s.smallBtn} className="ui-hover" onClick={copyCSV}>
-            {t("copyCsv")}
-          </button>
-          <button style={s.smallBtn} className="ui-hover" onClick={downloadCSV}>
-            {t("downloadCsv")}
-          </button>
-        </div>
+    <div>
+      <div className="table-bar">
+        <span className="muted">{t("rows")}: {filtered.length}</span>
+        <input
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setPage(0);
+          }}
+          placeholder={t("search")}
+          aria-label={t("search")}
+          className="input"
+        />
+        <Select
+          value={String(pageSize)}
+          onChange={(v) => {
+            setPageSize(Number(v));
+            setPage(0);
+          }}
+          size="sm"
+          options={[
+            { value: "50", label: t("perPage50") },
+            { value: "100", label: t("perPage100") },
+            { value: "200", label: t("perPage200") },
+          ]}
+        />
+        <button type="button" className="btn small push" onClick={copyCSV}>
+          {t("copyCsv")}
+        </button>
+        <button type="button" className="btn small" onClick={downloadCSV}>
+          {t("downloadCsv")}
+        </button>
       </div>
 
-      <div style={s.tableWrap2}>
-        <table style={s.table2}>
+      <div className="table-wrap">
+        <table>
           <thead>
             <tr>
               {headers.map((h, i) => (
-                <th
-                  key={i}
-                  style={{
-                    ...s.th2,
-                    ...(i === 0 ? s.thStickyLeft : null),
-                    cursor: "default",
-                  }}
-                  title=""
-                >
-                  {h}
-                </th>
+                <th key={i}>{h}</th>
               ))}
             </tr>
           </thead>
-
           <tbody>
             {pageRows.slice(0, maxRows).map((r, ri) => (
-              <tr key={ri} style={ri % 2 === 0 ? s.trEven2 : s.trOdd2}>
+              <tr key={ri}>
                 {r.map((v, ci) => (
-                  <td
-                    key={ci}
-                    style={{
-                      ...s.td2,
-                      ...(ci === 0 ? s.tdStickyLeft : null),
-                    }}
-                  >
-                    {formatCell(v)}
-                  </td>
+                  <td key={ci}>{formatCell(v)}</td>
                 ))}
               </tr>
             ))}
@@ -483,31 +416,31 @@ function DataTable({ table, maxRows = 200 }) {
         </table>
       </div>
 
-      <div style={s.tableFooter}>
-        <button
-          style={s.smallBtn}
-          className="ui-hover"
-          onClick={() => setPage((p) => Math.max(0, p - 1))}
-          disabled={safePage === 0}
-          title={t("directorTimelinePrev")}
-        >
-          ◀
-        </button>
-
-        <div style={s.tablePill}>
-          <b>{safePage + 1}</b> / {totalPages}
+      {totalPages > 1 ? (
+        <div className="row" style={{ justifyContent: "center", marginTop: 10 }}>
+          <button
+            type="button"
+            className="btn small icon"
+            onClick={() => setPage((p) => Math.max(0, p - 1))}
+            disabled={safePage === 0}
+            title={t("directorTimelinePrev")}
+          >
+            <ChevronLeftIcon />
+          </button>
+          <span>
+            {safePage + 1} / {totalPages}
+          </span>
+          <button
+            type="button"
+            className="btn small icon"
+            onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+            disabled={safePage >= totalPages - 1}
+            title={t("directorTimelineNext")}
+          >
+            <ChevronRightIcon />
+          </button>
         </div>
-
-        <button
-          style={s.smallBtn}
-          className="ui-hover"
-          onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
-          disabled={safePage >= totalPages - 1}
-          title={t("directorTimelineNext")}
-        >
-          ▶
-        </button>
-      </div>
+      ) : null}
     </div>
   );
 }
@@ -607,294 +540,3 @@ function parseTable(text) {
 
   return { headers, rows: norm, cols };
 }
-
-/* ================= styles ================= */
-
-const s = {
-  page: { display: "grid", gap: 14, padding: 18 },
-
-  top: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-    background: "var(--panel)",
-    border: "1px solid var(--border-soft)",
-    borderRadius: 18,
-    boxShadow: "var(--shadow)",
-    padding: 14,
-  },
-
-  brand: { display: "flex", alignItems: "center", gap: 10 },
-  dot: { width: 10, height: 10, borderRadius: 999, background: "var(--red)" },
-  brandTitle: { fontWeight: 950, letterSpacing: -0.3 },
-  brandSub: { fontSize: 12, color: "var(--muted)", fontWeight: 700 },
-
-  topActions: { display: "flex", gap: 10, flexWrap: "wrap" },
-
-  btn: {
-    border: "1px solid var(--border)",
-    background: "var(--bg-surface-2)",
-    color: "var(--black)",
-    borderRadius: 14,
-    padding: "10px 12px",
-    cursor: "pointer",
-    fontWeight: 900,
-    transition: "transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1)",
-  },
-
-  btnPrimary: {
-    border: "1px solid rgba(230,57,70,0.30)",
-    background: "linear-gradient(180deg, rgba(230,57,70,1), rgba(190,30,44,1))",
-    color: "white",
-    borderRadius: 14,
-    padding: "10px 12px",
-    cursor: "pointer",
-    fontWeight: 950,
-    transition: "transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1)",
-    boxShadow: "0 14px 30px rgba(230,57,70,0.20)",
-  },
-
-  btnGhost: {
-    border: "1px solid var(--border)",
-    background: "var(--bg-surface-2)",
-    color: "var(--black)",
-    borderRadius: 14,
-    padding: "10px 12px",
-    cursor: "pointer",
-    fontWeight: 900,
-    transition: "transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1)",
-  },
-
-  headerCard: {
-    background: "var(--panel)",
-    border: "1px solid var(--border-soft)",
-    borderRadius: 18,
-    boxShadow: "var(--shadow)",
-    padding: 18,
-    display: "grid",
-    gap: 16,
-    justifyItems: "center",
-  },
-
-  tabsCentered: {
-    display: "flex",
-    gap: 8,
-    flexWrap: "wrap",
-    justifyContent: "center",
-    width: "100%",
-  },
-
-  tab: {
-    border: "1px solid var(--border)",
-    background: "transparent",
-    color: "var(--black)",
-    borderRadius: 999,
-    padding: "8px 12px",
-    cursor: "pointer",
-    fontWeight: 900,
-    transition: "transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1)",
-  },
-  tabActive: {
-    border: "1px solid rgba(230,57,70,0.25)",
-    boxShadow: "0 12px 26px rgba(230,57,70,0.14)",
-    transform: "translateY(-1px)",
-  },
-
-  grid2: {
-    display: "grid",
-    gridTemplateColumns: "1fr 1fr",
-    gap: 14,
-    alignItems: "start",
-  },
-
-  panel: {
-    background: "var(--panel)",
-    border: "1px solid var(--border-soft)",
-    borderRadius: 18,
-    boxShadow: "var(--shadow)",
-    padding: 16,
-    display: "grid",
-    gap: 10,
-    minHeight: 220,
-  },
-
-  panelTitle: { fontWeight: 950, letterSpacing: -0.2 },
-  panelSub: { color: "var(--muted)", fontWeight: 750, fontSize: 12, lineHeight: 1.45 },
-
-  message: { padding: 40, textAlign: "center", color: "var(--muted)", fontWeight: 800 },
-  charts: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(440px, 1fr))", gap: 14 },
-
-  warn: {
-    border: "1px solid rgba(230,57,70,0.25)",
-    background: "rgba(230,57,70,0.08)",
-    borderRadius: 14,
-    padding: 12,
-    fontWeight: 800,
-    color: "var(--black)",
-  },
-
-  preTall: {
-    margin: 0,
-    whiteSpace: "pre-wrap",
-    fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-    fontSize: 12,
-    background: "var(--bg-surface-2)",
-    border: "1px solid var(--border)",
-    borderRadius: 14,
-    padding: 12,
-    height: "66vh",
-    overflow: "auto",
-  },
-
-  fileList: { display: "grid", gap: 8, maxHeight: "66vh", overflow: "auto", paddingRight: 4 },
-  fileItem: {
-    textAlign: "left",
-    border: "1px solid var(--border)",
-    background: "var(--bg-surface-2)",
-    borderRadius: 14,
-    padding: "10px 12px",
-    cursor: "pointer",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-    transition: "transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1)",
-  },
-  fileItemActive: {
-    border: "1px solid rgba(230,57,70,0.25)",
-    boxShadow: "0 14px 30px rgba(230,57,70,0.14)",
-    transform: "translateY(-1px)",
-  },
-  fileName: { fontWeight: 900 },
-  fileTag: { fontSize: 12, fontWeight: 900, color: "var(--muted)" },
-
-  textarea: {
-    border: "1px solid var(--border-color)",
-    background: "var(--bg-surface-2)",
-    borderRadius: 16,
-    padding: 12,
-    outline: "none",
-    color: "var(--black)",
-    fontWeight: 750,
-    minHeight: "62vh",
-    resize: "vertical",
-    lineHeight: 1.5,
-  },
-
-  tableShell: {
-    border: "1px solid var(--border-soft)",
-    background: "var(--bg-surface-2)",
-    borderRadius: 16,
-    overflow: "hidden",
-  },
-
-  tableToolbar: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-    padding: 12,
-    borderBottom: "1px solid var(--border)",
-    background: "var(--surface-2)",
-    backdropFilter: "blur(6px)",
-  },
-
-  tableToolbarLeft: { display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" },
-  tableToolbarRight: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" },
-
-  tablePill: {
-    border: "1px solid var(--border)",
-    background: "var(--surface-2)",
-    borderRadius: 999,
-    padding: "6px 10px",
-    fontWeight: 850,
-    color: "var(--black)",
-  },
-
-  tableSearch: {
-    border: "1px solid var(--border-color)",
-    background: "var(--surface-2)",
-    borderRadius: 12,
-    padding: "8px 10px",
-    outline: "none",
-    fontWeight: 800,
-    minWidth: 220,
-    color: "var(--black)",
-  },
-
-  tableWrap2: {
-    maxHeight: "60vh",
-    overflow: "auto",
-  },
-
-  table2: {
-    width: "100%",
-    borderCollapse: "separate",
-    borderSpacing: 0,
-    fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-    fontSize: 12,
-  },
-
-  th2: {
-    position: "sticky",
-    top: 0,
-    zIndex: 2,
-    background: "var(--surface-2)",
-    backdropFilter: "blur(6px)",
-    borderBottom: "1px solid var(--border-color)",
-    padding: "10px 10px",
-    textAlign: "left",
-    fontWeight: 950,
-    userSelect: "none",
-    whiteSpace: "nowrap",
-  },
-
-  td2: {
-    padding: "8px 10px",
-    borderBottom: "1px solid var(--line)",
-    whiteSpace: "nowrap",
-  },
-
-  thStickyLeft: {
-    left: 0,
-    zIndex: 3,
-    boxShadow: "6px 0 18px var(--line)",
-  },
-
-  tdStickyLeft: {
-    position: "sticky",
-    left: 0,
-    zIndex: 1,
-    background: "inherit",
-    boxShadow: "6px 0 18px var(--line)",
-    fontWeight: 900,
-  },
-
-  trEven2: { background: "var(--surface-2)" },
-  trOdd2: { background: "var(--bg-surface-2)" },
-
-  tableFooter: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 10,
-    padding: 12,
-    borderTop: "1px solid var(--border)",
-    background: "var(--surface-2)",
-    backdropFilter: "blur(6px)",
-  },
-
-  smallBtn: {
-    border: "1px solid var(--border)",
-    background: "var(--bg-surface-2)",
-    color: "var(--black)",
-    borderRadius: 12,
-    padding: "8px 10px",
-    cursor: "pointer",
-    fontWeight: 900,
-    fontSize: 12,
-    transition: "transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1)",
-  },
-
-};

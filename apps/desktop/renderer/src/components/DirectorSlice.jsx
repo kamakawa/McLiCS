@@ -67,7 +67,7 @@ export default function DirectorSlice({ parsed, polar = false, height = 520 }) {
       if (sValue < DEFECT_THRESHOLD) ctx.fillRect(cx - cell / 2, cy - cell / 2, cell, cell);
     }
 
-    ctx.strokeStyle = theme === "dark" ? "#edf2f7" : "#1d1d1d";
+    ctx.strokeStyle = theme === "dark" ? "#e4e8ed" : "#1c2026";
     ctx.lineWidth = Math.max(0.8, cell * 0.09);
     ctx.lineCap = "round";
     ctx.beginPath();
@@ -89,23 +89,22 @@ export default function DirectorSlice({ parsed, polar = false, height = 520 }) {
   }, [parsed, plane, layer, range, width, height, polar, theme]);
 
   return (
-    <div style={s.wrap}>
-      <div style={s.toolbar}>
-        <div style={s.planes}>
+    <div className="stack">
+      <div className="row" style={{ gap: 16 }}>
+        <div className="segmented">
           {NAMES.map((name) => (
             <button
               key={name}
               type="button"
               aria-pressed={plane === name}
               onClick={() => setPlane(name)}
-              style={{ ...s.planeBtn, ...(plane === name ? s.planeBtnActive : null) }}
             >
               {name.toUpperCase()}
             </button>
           ))}
         </div>
-        <label style={s.layer}>
-          <span style={s.layerText}>{t("layer", { axis: plane, n: layer })}</span>
+        <label className="timeline small" style={{ minWidth: 200, gap: 12 }}>
+          <span className="muted" style={{ minWidth: 96 }}>{t("layer", { axis: plane, n: layer })}</span>
           <input
             type="range"
             min={first}
@@ -113,49 +112,17 @@ export default function DirectorSlice({ parsed, polar = false, height = 520 }) {
             value={layer}
             disabled={first === last}
             onChange={(e) => setLayers((prev) => ({ ...prev, [plane]: Number(e.target.value) }))}
-            style={s.range}
           />
         </label>
       </div>
-      <div ref={wrapRef} style={s.canvasWrap}>
+      <div ref={wrapRef} style={{ display: "grid", justifyItems: "center", minWidth: 0 }}>
         {parsed?.ok ? (
-          <canvas ref={canvasRef} style={s.canvas} />
+          <canvas ref={canvasRef} style={{ display: "block" }} />
         ) : (
-          <div style={s.empty}>{parsed ? t("directorInvalidTitle") : t("directorNoDataTitle")}</div>
+          <div className="message">{parsed ? t("directorInvalidTitle") : t("directorNoDataTitle")}</div>
         )}
       </div>
-      <div style={s.hint}>{t("sliceHint")}</div>
+      <div className="muted small">{t("sliceHint")}</div>
     </div>
   );
 }
-
-const s = {
-  wrap: { display: "grid", gap: 10, minWidth: 0 },
-  toolbar: { display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" },
-  planes: {
-    display: "inline-flex",
-    padding: 3,
-    gap: 2,
-    borderRadius: 10,
-    border: "1px solid var(--border-soft)",
-    background: "var(--bg-surface-2)",
-  },
-  planeBtn: {
-    border: "none",
-    background: "transparent",
-    color: "var(--muted)",
-    borderRadius: 7,
-    padding: "4px 12px",
-    cursor: "pointer",
-    fontWeight: 900,
-    fontSize: 12,
-  },
-  planeBtnActive: { background: "var(--red)", color: "white" },
-  layer: { display: "flex", gap: 10, alignItems: "center", flex: 1, minWidth: 200 },
-  layerText: { fontSize: 12, fontWeight: 800, color: "var(--muted)", whiteSpace: "nowrap", minWidth: 96 },
-  range: { flex: 1, minWidth: 80 },
-  canvasWrap: { width: "100%", minWidth: 0, display: "grid", justifyItems: "center" },
-  canvas: { display: "block", borderRadius: 6 },
-  empty: { color: "var(--muted)", fontWeight: 800, padding: 30 },
-  hint: { fontSize: 11, color: "var(--muted)", fontWeight: 700 },
-};

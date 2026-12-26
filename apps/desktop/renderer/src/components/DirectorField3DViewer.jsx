@@ -37,14 +37,16 @@ const SEQUENTIAL_STOPS = [
   { t: 1, hex: 0x0d366b },
 ];
 const DEFECT_HEX = 0xd03b3b;
-const SURFACE_HEX = { light: 0xf4f6f8, dark: 0x1b222c };
+const SURFACE_HEX = { light: 0xf4f6f8, dark: 0x1d2128 };
 
 const tmpColorA = new THREE.Color();
 const tmpColorB = new THREE.Color();
 const tmpColorOut = new THREE.Color();
 
-function sequentialColor(t) {
-  const c = Math.min(1, Math.max(0, t));
+// No tema escuro a rampa se inverte (e para antes do azul-marinho), para o valor alto ser sempre o mais visível.
+function sequentialColor(t, dark) {
+  const v = Math.min(1, Math.max(0, t));
+  const c = dark ? (1 - v) * 0.8 : v;
   let i = 0;
   while (i < SEQUENTIAL_STOPS.length - 2 && c > SEQUENTIAL_STOPS[i + 1].t) i++;
   const a = SEQUENTIAL_STOPS[i];
@@ -71,9 +73,8 @@ export default function DirectorField3DViewer({
   parsed,
   polar = false,
   height = 460,
-  compact = false,
 }) {
-  const { t, theme } = useUi();
+  const { t, theme, lang } = useUi();
 
   const mountRef = useRef(null);
   const sceneRef = useRef(null);
@@ -312,7 +313,7 @@ export default function DirectorField3DViewer({
       mesh.setMatrixAt(k, tmpMatrix);
 
       const isDefect = highlightDefects && s[i] < DEFECT_THRESHOLD;
-      const color = isDefect ? tmpColorOut.setHex(DEFECT_HEX) : sequentialColor(axis < 0 ? s[i] : Math.abs(directors[i * 3 + axis]));
+      const color = isDefect ? tmpColorOut.setHex(DEFECT_HEX) : sequentialColor(axis < 0 ? s[i] : Math.abs(directors[i * 3 + axis]), theme === "dark");
       mesh.setColorAt(k, color);
     }
 
@@ -337,7 +338,7 @@ export default function DirectorField3DViewer({
     // effect still reads the current `clip` value whenever it runs for a
     // real data/filter change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [parsed, filter, highlightDefects, onlyDefects, colorBy, showArrows]);
+  }, [parsed, filter, highlightDefects, onlyDefects, colorBy, showArrows, theme]);
 
   /* ---- clip sliders only move the existing planes, no rebuild needed ---- */
   useEffect(() => {
@@ -351,226 +352,101 @@ export default function DirectorField3DViewer({
     framedKeyRef.current = boundsKeyOf(parsed.bounds);
   };
 
-  const canvasHeight = compact ? Math.min(260, height) : height;
-
   return (
-    <div style={s.wrap}>
-      <div style={s.toolbar}>
-        {!compact ? (
-          <div style={s.toolbarGroup}>
-            <Select
-              value={filter}
-              onChange={setFilter}
-              size="sm"
-              options={[
-                { value: "all", label: t("directorFilterAll") },
-                { value: "bulk", label: t("directorFilterBulk") },
-                { value: "surface", label: t("directorFilterSurface") },
-              ]}
-            />
-            <Select
-              value={colorBy}
-              onChange={setColorBy}
-              size="sm"
-              options={[
-                { value: "S", label: t("colorByS") },
-                ...["x", "y", "z"].map((axis) => ({ value: axis, label: t("colorByAxis", { axis }) })),
-              ]}
-            />
+    <div className="viewer">
+      <div ref={mountRef} className="viewport" style={{ height }}>
+        {!parsed.ok ? (
+          <div className="viewport-message">
+            <h3>{t("directorInvalidTitle")}</h3>
+            <p className="muted">{parsed.reason || t("directorNoDataTitle")}</p>
+          </div>
+        ) : pointCount === 0 ? (
+          <div className="viewport-message">
+            <h3>{t("directorFilterEmptyTitle")}</h3>
+            <p className="muted">{t("directorFilterEmptySub")}</p>
           </div>
         ) : null}
+      </div>
 
-        <label style={s.checkboxLabel}>
-          <input
-            type="checkbox"
-            checked={highlightDefects}
-            onChange={(e) => setHighlightDefects(e.target.checked)}
+      <div className="viewer-side">
+        <div className="group">
+          <Select
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { value: "all", label: t("directorFilterAll") },
+              { value: "bulk", label: t("directorFilterBulk") },
+              { value: "surface", label: t("directorFilterSurface") },
+            ]}
           />
-          {t("directorHighlightDefects")}
-        </label>
+          <Select
+            value={colorBy}
+            onChange={setColorBy}
+            options={[
+              { value: "S", label: t("colorByS") },
+              ...["x", "y", "z"].map((axis) => ({ value: axis, label: t("colorByAxis", { axis }) })),
+            ]}
+          />
+        </div>
 
-        {!compact ? (
-          <label style={s.checkboxLabel}>
+        <div className="group small">
+          <div>{colorBy === "S" ? t("directorLegendOrder") : t("legendAxis", { axis: colorBy })}</div>
+          <div>
+            <div className="ramp" />
+            <div className="muted" style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>{t("directorLegendLow")}</span>
+              <span>{t("directorLegendHigh")}</span>
+            </div>
+          </div>
+          {highlightDefects ? (
+            <div className="row" style={{ gap: 8 }}>
+              <i className="swatch" style={{ height: 10, background: "#d03b3b" }} />
+              {t("directorLegendDefect")}
+            </div>
+          ) : null}
+        </div>
+
+        <div className="group">
+          <label className="check">
+            <input type="checkbox" checked={highlightDefects} onChange={(e) => setHighlightDefects(e.target.checked)} />
+            {t("directorHighlightDefects")}
+          </label>
+          <label className="check">
             <input type="checkbox" checked={onlyDefects} onChange={(e) => setOnlyDefects(e.target.checked)} />
             {t("onlyDefects")}
           </label>
-        ) : null}
+          {polar ? (
+            <label className="check">
+              <input type="checkbox" checked={arrows} onChange={(e) => setArrows(e.target.checked)} />
+              {t("polarArrows")}
+            </label>
+          ) : null}
+        </div>
 
-        {polar ? (
-          <label style={s.checkboxLabel}>
-            <input type="checkbox" checked={arrows} onChange={(e) => setArrows(e.target.checked)} />
-            {t("polarArrows")}
-          </label>
-        ) : null}
+        <div className="group">
+          {["x", "y", "z"].map((axis) => (
+            <label key={axis} className="slider">
+              {t(`directorClip${axis.toUpperCase()}`)}
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(clip[axis] * 100)}
+                onChange={(e) => setClip((c) => ({ ...c, [axis]: Number(e.target.value) / 100 }))}
+              />
+            </label>
+          ))}
+        </div>
 
-        <button type="button" style={s.btnGhost} className="ui-hover" onClick={resetView}>
+        <button type="button" className="btn small" onClick={resetView}>
           {t("directorResetView")}
         </button>
-
-        <span style={s.pointBadge}>{t("directorPointsShown", { count: pointCount })}</span>
-      </div>
-
-      <div ref={mountRef} style={{ ...s.canvasMount, height: canvasHeight }}>
-        {!parsed.ok ? (
-          <div style={s.overlayMessage}>
-            <div style={s.overlayTitle}>{t("directorInvalidTitle")}</div>
-            <div style={s.overlaySub}>{parsed.reason || t("directorNoDataTitle")}</div>
-          </div>
-        ) : parsed.ok && pointCount === 0 ? (
-          <div style={s.overlayMessage}>
-            <div style={s.overlayTitle}>{t("directorFilterEmptyTitle")}</div>
-            <div style={s.overlaySub}>{t("directorFilterEmptySub")}</div>
-          </div>
-        ) : null}
-      </div>
-
-      {!compact ? (
-        <div style={s.clipRow}>
-          <ClipSlider label={t("directorClipX")} value={clip.x} onChange={(v) => setClip((c) => ({ ...c, x: v }))} />
-          <ClipSlider label={t("directorClipY")} value={clip.y} onChange={(v) => setClip((c) => ({ ...c, y: v }))} />
-          <ClipSlider label={t("directorClipZ")} value={clip.z} onChange={(v) => setClip((c) => ({ ...c, z: v }))} />
+        <div className="muted small">
+          {t("directorPointsShown", { count: pointCount.toLocaleString(lang) })}
+          <br />
+          {t("director3DHint")}
         </div>
-      ) : null}
-
-      <div style={s.legendRow}>
-        <div style={s.legendLabel}>{colorBy === "S" ? t("directorLegendOrder") : t("legendAxis", { axis: colorBy })}</div>
-        <div style={s.legendGradient} />
-        <div style={s.legendEnds}>
-          <span>{t("directorLegendLow")}</span>
-          <span>{t("directorLegendHigh")}</span>
-        </div>
-        {highlightDefects ? (
-          <div style={s.defectSwatchRow}>
-            <span style={s.defectSwatch} />
-            <span>{t("directorLegendDefect")}</span>
-          </div>
-        ) : null}
       </div>
-
-      {!compact ? <div style={s.hint}>{t("director3DHint")}</div> : null}
     </div>
   );
 }
-
-function ClipSlider({ label, value, onChange }) {
-  return (
-    <label style={s.clipSlider}>
-      <span style={s.clipSliderLabel}>{label}</span>
-      <input
-        type="range"
-        min={0}
-        max={100}
-        value={Math.round(value * 100)}
-        onChange={(e) => onChange(Number(e.target.value) / 100)}
-        style={s.range}
-      />
-    </label>
-  );
-}
-
-const s = {
-  wrap: { display: "grid", gap: 10 },
-
-  toolbar: {
-    display: "flex",
-    alignItems: "center",
-    gap: 12,
-    flexWrap: "wrap",
-  },
-
-  toolbarGroup: { display: "flex", gap: 8 },
-
-  checkboxLabel: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: 6,
-    fontSize: 12,
-    fontWeight: 800,
-    color: "var(--black)",
-    cursor: "pointer",
-  },
-
-  btnGhost: {
-    border: "1px solid var(--border)",
-    background: "var(--bg-surface-2)",
-    color: "var(--black)",
-    borderRadius: 10,
-    padding: "6px 10px",
-    cursor: "pointer",
-    fontWeight: 800,
-    fontSize: 12,
-  },
-
-  pointBadge: {
-    marginLeft: "auto",
-    fontSize: 12,
-    fontWeight: 800,
-    color: "var(--muted)",
-  },
-
-  canvasMount: {
-    position: "relative",
-    width: "100%",
-    borderRadius: 14,
-    overflow: "hidden",
-    border: "1px solid var(--border-soft)",
-  },
-
-  overlayMessage: {
-    position: "absolute",
-    inset: 0,
-    display: "grid",
-    placeItems: "center",
-    textAlign: "center",
-    padding: 16,
-    background: "var(--bg-surface-2)",
-  },
-
-  overlayTitle: { fontWeight: 900, color: "var(--black)" },
-  overlaySub: { marginTop: 6, fontSize: 12, color: "var(--muted)", fontWeight: 700 },
-
-  clipRow: {
-    display: "grid",
-    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-    gap: 10,
-  },
-
-  clipSlider: { display: "grid", gap: 4 },
-  clipSliderLabel: { fontSize: 11, fontWeight: 800, color: "var(--muted)" },
-  range: { width: "100%" },
-
-  legendRow: {
-    display: "flex",
-    alignItems: "center",
-    gap: 10,
-    flexWrap: "wrap",
-    fontSize: 11,
-    fontWeight: 800,
-    color: "var(--muted)",
-  },
-
-  legendLabel: { color: "var(--black)" },
-
-  legendGradient: {
-    width: 120,
-    height: 10,
-    borderRadius: 999,
-    background:
-      "linear-gradient(90deg, #cde2fb, #9ec5f4, #6da7ec, #3987e5, #256abf, #184f95, #0d366b)",
-    border: "1px solid var(--border-soft)",
-  },
-
-  legendEnds: { display: "flex", gap: 6 },
-
-  defectSwatchRow: { display: "inline-flex", alignItems: "center", gap: 6, marginLeft: 8 },
-
-  defectSwatch: {
-    width: 10,
-    height: 10,
-    borderRadius: 3,
-    background: "#d03b3b",
-    display: "inline-block",
-  },
-
-  hint: { fontSize: 11, color: "var(--muted)", fontWeight: 700 },
-};

@@ -8,7 +8,6 @@ export default function Select({
   placeholder,
   disabled = false,
   error = false,
-  compact = false,
   size = "md",
   title,
 }) {
@@ -80,39 +79,26 @@ export default function Select({
     }
   };
 
-  const isSm = size === "sm";
-
   return (
-    <div
-      ref={rootRef}
-      style={{
-        ...(isSm ? cs.rootSm : cs.root),
-        ...(!isSm && compact ? cs.rootCompact : null),
-      }}
-    >
+    <div ref={rootRef} className={size === "sm" ? "select end" : "select"}>
       <button
         type="button"
         title={title}
         disabled={disabled}
-        onClick={() => !disabled && toggleList()}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={toggleList}
         onKeyDown={onKeyDown}
-        style={{
-          ...(isSm ? cs.triggerSm : compact ? cs.triggerCompact : cs.trigger),
-          ...(error ? cs.triggerError : null),
-          ...(disabled ? cs.triggerDisabled : null),
-          ...(open ? cs.triggerOpen : null),
-        }}
+        className={error ? "input invalid" : "input"}
       >
-        <span style={{ ...cs.triggerText, ...(!current || current.value === "" ? cs.triggerPlaceholder : null) }}>
+        <span className={!current || current.value === "" ? "select-text empty" : "select-text"}>
           {current ? current.label : placeholder || ""}
         </span>
-        <span style={{ ...cs.chevron, transform: open ? "rotate(180deg)" : "rotate(0deg)" }}>
-          <ChevronDownIcon />
-        </span>
+        <span className="select-chevron"><ChevronDownIcon /></span>
       </button>
 
       {open && !disabled ? (
-        <div ref={listRef} style={{ ...cs.listbox, ...(isSm ? cs.listboxSm : null) }} role="listbox" tabIndex={-1}>
+        <div ref={listRef} className="select-list" role="listbox" tabIndex={-1}>
           {opts.map((opt, idx) => (
             <div
               key={`${opt.value}-${idx}`}
@@ -123,14 +109,9 @@ export default function Select({
                 selectAt(idx);
               }}
               onMouseEnter={() => setHighlight(idx)}
-              style={{
-                ...cs.option,
-                ...(idx === selectedIndex ? cs.optionSelected : null),
-                ...(idx === highlight ? cs.optionHighlight : null),
-              }}
+              className={`select-option${idx === selectedIndex ? " on" : ""}${idx === highlight ? " at" : ""}`}
             >
-              <span style={cs.optionDot}>{idx === selectedIndex ? <DotIcon /> : null}</span>
-              <span>{opt.label}</span>
+              {opt.label}
             </div>
           ))}
         </div>
@@ -138,162 +119,3 @@ export default function Select({
     </div>
   );
 }
-
-function DotIcon() {
-  return (
-    <svg width="7" height="7" viewBox="0 0 24 24" fill="var(--red)">
-      <circle cx="12" cy="12" r="12" />
-    </svg>
-  );
-}
-
-const cs = {
-  root: {
-    position: "relative",
-    width: "100%",
-  },
-  rootCompact: {
-    maxWidth: 220,
-  },
-  rootSm: {
-    position: "relative",
-    display: "inline-block",
-  },
-
-  trigger: {
-    width: "100%",
-    height: 46,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-    border: "1px solid var(--border-color)",
-    background: "var(--bg-surface-2)",
-    color: "var(--text-main)",
-    borderRadius: 14,
-    padding: "0 14px",
-    cursor: "pointer",
-    fontWeight: 700,
-    fontSize: 14,
-    fontFamily: "inherit",
-    boxSizing: "border-box",
-    transition: "border-color 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1)",
-  },
-  triggerCompact: {
-    width: "100%",
-    height: 46,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-    border: "1px solid var(--border-color)",
-    background: "var(--bg-surface-2)",
-    color: "var(--text-main)",
-    borderRadius: 14,
-    padding: "0 12px",
-    cursor: "pointer",
-    fontWeight: 700,
-    fontSize: 14,
-    fontFamily: "inherit",
-    boxSizing: "border-box",
-    transition: "border-color 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1)",
-  },
-  triggerSm: {
-    height: 36,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 6,
-    border: "1px solid var(--line)",
-    background: "var(--surface-2)",
-    backdropFilter: "blur(var(--glass-blur))",
-    WebkitBackdropFilter: "blur(var(--glass-blur))",
-    color: "var(--text-main)",
-    borderRadius: 12,
-    padding: "0 10px",
-    cursor: "pointer",
-    fontWeight: 800,
-    fontSize: 13,
-    fontFamily: "inherit",
-    boxSizing: "border-box",
-    transition: "border-color 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1)",
-  },
-  triggerOpen: {
-    border: "1px solid rgba(230,57,70,0.55)",
-    boxShadow:
-      "0 0 0 1px rgba(230,57,70,0.45), 0 0 14px 3px rgba(230,57,70,0.35), 0 0 30px 8px rgba(230,57,70,0.18)",
-  },
-  triggerError: {
-    border: "1px solid rgba(230,57,70,0.45)",
-    boxShadow: "0 0 0 3px rgba(230,57,70,0.10)",
-  },
-  triggerDisabled: {
-    opacity: 0.55,
-    cursor: "not-allowed",
-  },
-  triggerText: {
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
-  triggerPlaceholder: {
-    color: "var(--muted)",
-    fontWeight: 600,
-  },
-
-  chevron: {
-    flexShrink: 0,
-    display: "grid",
-    placeItems: "center",
-    color: "var(--muted)",
-    transition: "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
-  },
-
-  listbox: {
-    position: "absolute",
-    top: "calc(100% + 8px)",
-    left: 0,
-    right: 0,
-    zIndex: 40,
-    maxHeight: 260,
-    overflowY: "auto",
-    background: "var(--panel)",
-    border: "1px solid var(--border-soft)",
-    borderRadius: 14,
-    boxShadow: "var(--shadow)",
-    padding: 6,
-    display: "grid",
-    gap: 2,
-    animation: "selectPop 160ms cubic-bezier(0.22, 1, 0.36, 1) both",
-  },
-  listboxSm: {
-    left: "auto",
-    right: 0,
-    minWidth: 170,
-  },
-
-  option: {
-    display: "flex",
-    alignItems: "center",
-    gap: 8,
-    padding: "9px 10px",
-    borderRadius: 10,
-    fontSize: 14,
-    fontWeight: 700,
-    color: "var(--text-main)",
-    cursor: "pointer",
-  },
-  optionSelected: {
-    fontWeight: 900,
-  },
-  optionHighlight: {
-    background: "rgba(230,57,70,0.12)",
-  },
-  optionDot: {
-    width: 7,
-    height: 7,
-    display: "grid",
-    placeItems: "center",
-    flexShrink: 0,
-  },
-};

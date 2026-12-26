@@ -1,6 +1,7 @@
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { fmtNumber as fmt } from "../utils/poData.js";
 import { axisTicks } from "../utils/ticks.js";
+import { useWidth } from "../utils/useWidth.js";
 
 /**
  * A labeled line chart with gridlines, tick labels, axis titles, an
@@ -8,16 +9,16 @@ import { axisTicks } from "../utils/ticks.js";
  * Shared by the Plots tab (po.dat), the Summary tab and the Running screen so
  * all read as the same chart system. `integerX` is for block numbers.
  */
-export default function BandChart({ title, subtitle, xLabel, yLabel, series, accent, integerX = false }) {
-  const W = 980;
-  const H = 380;
-  const padL = 96;
-  const padR = 24;
-  const padT = 24;
-  const padB = 62;
-
-  const gradientId = useId();
+export default function BandChart({ title, subtitle, xLabel, yLabel, series, integerX = false }) {
   const wrapRef = useRef(null);
+  const W = useWidth(wrapRef);
+  const H = 290;
+  const padL = 64;
+  const padR = 14;
+  const padT = 12;
+  const padB = 48;
+  const accent = "var(--chart-2)";
+
   const [hoverIdx, setHoverIdx] = useState(null);
 
   const clean = series.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
@@ -39,7 +40,7 @@ export default function BandChart({ title, subtitle, xLabel, yLabel, series, acc
   const sy = (y) =>
     H - padB - ((y - (ymin - yPad)) / (ymax - ymin + yPad * 2 || 1)) * (H - padT - padB);
 
-  const xTicks = axisTicks(xmin, xmax, 7, integerX);
+  const xTicks = axisTicks(xmin, xmax, W > 520 ? 7 : 5, integerX);
   const yTicks = axisTicks(ymin - yPad, ymax + yPad, 6);
 
   const lineD = clean.map((p, i) => `${i === 0 ? "M" : "L"} ${sx(p.x)} ${sy(p.y)}`).join(" ");
@@ -58,8 +59,6 @@ export default function BandChart({ title, subtitle, xLabel, yLabel, series, acc
         bandPtsLo.map(([x, y]) => `L ${x} ${y}`).join(" ") +
         " Z"
       : "";
-
-  const lastPoint = clean[clean.length - 1];
 
   const handleMove = (e) => {
     const rect = wrapRef.current?.getBoundingClientRect();
@@ -87,185 +86,79 @@ export default function BandChart({ title, subtitle, xLabel, yLabel, series, acc
   const tooltipAlignEnd = hovered ? sx(hovered.x) / W > 0.72 : false;
 
   return (
-    <div style={s.bandCard}>
-      {title ? (
-        <div style={s.bandHeader}>
-          <div>
-            <div style={s.bandTitle}>{title}</div>
-            {subtitle ? <div style={s.bandSubtitle}>{subtitle}</div> : null}
-          </div>
-        </div>
-      ) : null}
+    <section>
+      {title ? <h2>{title}</h2> : null}
+      {subtitle ? <p className="muted small">{subtitle}</p> : null}
 
-      <div ref={wrapRef} style={s.bandChartWrap} onMouseMove={handleMove} onMouseLeave={() => setHoverIdx(null)}>
-        <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", display: "block", overflow: "visible" }}>
-          <defs>
-            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={accent} stopOpacity="0.16" />
-              <stop offset="100%" stopColor={accent} stopOpacity="0" />
-            </linearGradient>
-          </defs>
-
+      <div ref={wrapRef} className="chart" onMouseMove={handleMove} onMouseLeave={() => setHoverIdx(null)}>
+        <svg viewBox={`0 0 ${W} ${H}`} height={H}>
           {/* Grid (horizontal only, recessive) */}
           {yTicks.map((y, i) => (
-            <line key={i} x1={padL} y1={sy(y)} x2={W - padR} y2={sy(y)} stroke="var(--line)" strokeWidth="1" />
+            <line key={i} x1={padL} y1={sy(y)} x2={W - padR} y2={sy(y)} stroke="var(--border-soft)" strokeWidth="1" />
           ))}
 
           {/* Baseline */}
-          <line x1={padL} y1={H - padB} x2={W - padR} y2={H - padB} stroke="var(--line)" strokeWidth="1" />
+          <line x1={padL} y1={H - padB} x2={W - padR} y2={H - padB} stroke="var(--muted)" strokeWidth="1" />
 
           {/* Ticks + labels */}
           {xTicks.map((x, i) => (
-            <text key={i} x={sx(x)} y={H - padB + 24} fontSize="17" fontWeight="700" textAnchor="middle" fill="var(--muted)">
-              {fmt(x)}
-            </text>
+            <g key={i}>
+              <line x1={sx(x)} y1={H - padB} x2={sx(x)} y2={H - padB + 5} stroke="var(--muted)" strokeWidth="1" />
+              <text x={sx(x)} y={H - padB + 20} textAnchor="middle">{fmt(x)}</text>
+            </g>
           ))}
 
           {yTicks.map((y, i) => (
-            <text key={i} x={padL - 10} y={sy(y) + 6} fontSize="17" fontWeight="700" textAnchor="end" fill="var(--muted)">
-              {fmt(y)}
-            </text>
+            <text key={i} x={padL - 10} y={sy(y) + 4} textAnchor="end">{fmt(y)}</text>
           ))}
 
           {/* Axis labels */}
-          <text x={(W - padR + padL) / 2} y={H - 8} textAnchor="middle" fontSize="17" fontWeight="800" fill="var(--muted)">
-            {xLabel}
-          </text>
-
+          <text className="axis" x={(W - padR + padL) / 2} y={H - 6} textAnchor="middle">{xLabel}</text>
           <text
-            x="18"
+            className="axis"
+            x="12"
             y={(H - padB + padT) / 2}
-            transform={`rotate(-90 18 ${(H - padB + padT) / 2})`}
+            transform={`rotate(-90 12 ${(H - padB + padT) / 2})`}
             textAnchor="middle"
-            fontSize="17"
-            fontWeight="800"
-            fill="var(--muted)"
           >
             {yLabel}
           </text>
 
           {/* Uncertainty band */}
-          {bandD && <path d={bandD} fill={accent} opacity="0.12" />}
+          {bandD && <path d={bandD} fill={accent} opacity="0.16" />}
 
-          {/* Area wash under the mean line */}
-          <path d={`${lineD} L ${sx(lastPoint.x)} ${H - padB} L ${sx(clean[0].x)} ${H - padB} Z`} fill={`url(#${gradientId})`} stroke="none" />
-
-          {/* Line */}
+          {/* Line, with a dot on every simulated point while they can be told apart */}
           <path d={lineD} stroke={accent} strokeWidth="2" fill="none" strokeLinejoin="round" strokeLinecap="round" />
+          {clean.length * 9 < W
+            ? clean.map((p, i) => <circle key={i} cx={sx(p.x)} cy={sy(p.y)} r="3" fill={accent} />)
+            : null}
 
-          {/* Crosshair */}
+          {/* Crosshair and hover marker */}
           {hovered ? (
-            <line
-              x1={sx(hovered.x)}
-              y1={padT}
-              x2={sx(hovered.x)}
-              y2={H - padB}
-              stroke="var(--muted)"
-              strokeWidth="1"
-              strokeDasharray="3 3"
-              opacity="0.5"
-            />
-          ) : null}
-
-          {/* End marker + value */}
-          <circle cx={sx(lastPoint.x)} cy={sy(lastPoint.y)} r="5" fill={accent} stroke="var(--panel)" strokeWidth="2" />
-          <text
-            x={sx(lastPoint.x) + (clean.length > 1 ? -9 : 9)}
-            y={sy(lastPoint.y) - 10}
-            fontSize="18"
-            fontWeight="900"
-            textAnchor={clean.length > 1 ? "end" : "start"}
-            fill="var(--text-main)"
-          >
-            {fmt(lastPoint.y)}
-          </text>
-
-          {/* Hover marker */}
-          {hovered ? (
-            <circle cx={sx(hovered.x)} cy={sy(hovered.y)} r="5" fill={accent} stroke="var(--panel)" strokeWidth="2" />
+            <>
+              <line x1={sx(hovered.x)} y1={padT} x2={sx(hovered.x)} y2={H - padB} stroke="var(--muted)" strokeWidth="1" strokeDasharray="3 3" />
+              <circle cx={sx(hovered.x)} cy={sy(hovered.y)} r="5.5" fill={accent} stroke="var(--bg)" strokeWidth="2" />
+            </>
           ) : null}
         </svg>
 
         {hovered ? (
           <div
+            className="tip"
             style={{
-              ...s.chartTooltip,
               left: `${tooltipLeftPct}%`,
               top: `${tooltipTopPct}%`,
-              transform: `translate(${tooltipAlignEnd ? "-100%" : "0%"}, -130%)`,
+              transform: `translate(${tooltipAlignEnd ? "calc(-100% - 12px)" : "12px"}, ${tooltipTopPct > 45 ? "calc(-100% - 10px)" : "10px"})`,
             }}
           >
-            <div style={s.chartTooltipRow}>
-              <span style={s.chartTooltipLabel}>{xLabel}</span>
-              <span style={s.chartTooltipValue}>{fmt(hovered.x)}</span>
+            <div><span>{xLabel}</span><b>{fmt(hovered.x)}</b></div>
+            <div>
+              <span>{yLabel}</span>
+              <b>{fmt(hovered.y)}{hasBand ? ` ± ${fmt((hovered.hi - hovered.lo) / 2)}` : ""}</b>
             </div>
-            <div style={s.chartTooltipRow}>
-              <span style={s.chartTooltipLabel}>{yLabel}</span>
-              <span style={s.chartTooltipValue}>{fmt(hovered.y)}</span>
-            </div>
-            {hasBand ? (
-              <div style={s.chartTooltipRow}>
-                <span style={s.chartTooltipLabel}>{"±"}</span>
-                <span style={s.chartTooltipValue}>{fmt((hovered.hi - hovered.lo) / 2)}</span>
-              </div>
-            ) : null}
           </div>
         ) : null}
       </div>
-    </div>
+    </section>
   );
 }
-
-const s = {
-  bandCard: {
-    border: "1px solid var(--border-soft)",
-    borderRadius: 16,
-    padding: 12,
-    background: "var(--surface-2)",
-  },
-  bandHeader: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "baseline",
-    gap: 12,
-    paddingBottom: 8,
-  },
-  bandTitle: { fontWeight: 950, letterSpacing: -0.2 },
-
-  bandSubtitle: { fontSize: 12, color: "var(--muted)", fontWeight: 700, marginTop: 2 },
-
-  bandChartWrap: { position: "relative" },
-
-  chartTooltip: {
-    position: "absolute",
-    pointerEvents: "none",
-    background: "var(--panel)",
-    border: "1px solid var(--border-soft)",
-    borderRadius: 10,
-    padding: "6px 10px",
-    boxShadow: "var(--shadow)",
-    display: "grid",
-    gap: 2,
-    whiteSpace: "nowrap",
-    zIndex: 2,
-  },
-
-  chartTooltipRow: {
-    display: "flex",
-    alignItems: "baseline",
-    gap: 8,
-    justifyContent: "space-between",
-  },
-
-  chartTooltipLabel: {
-    fontSize: 10,
-    fontWeight: 800,
-    color: "var(--muted)",
-      },
-
-  chartTooltipValue: {
-    fontSize: 12,
-    fontWeight: 900,
-    color: "var(--text-main)",
-  },
-};

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useUi } from "./Shell.jsx";
 import DirectorField3DViewer from "./DirectorField3DViewer.jsx";
+import { ChevronLeftIcon, ChevronRightIcon, PauseIcon, PlayIcon } from "./Icons.jsx";
 import DirectorSlice from "./DirectorSlice.jsx";
 import { buildDirectorFieldTimeline } from "../utils/directorField.js";
 import { xText } from "../utils/describe.js";
@@ -42,7 +43,7 @@ export default function DirectorFieldPanel({ workdir, files, params, table, onUs
     return () => clearTimeout(timer);
   }, [playing, loaded.path, path, index, last]);
 
-  if (!timeline.length) return <div style={s.message}>{t("noSnapshots")}</div>;
+  if (!timeline.length) return <div className="message">{t("noSnapshots")}</div>;
 
   const goTo = (i) => {
     setPlaying(false);
@@ -54,16 +55,15 @@ export default function DirectorFieldPanel({ workdir, files, params, table, onUs
   };
 
   return (
-    <div style={s.wrap}>
-      <div style={s.bar}>
-        <div style={s.group}>
+    <div className="stack">
+      <div className="row" style={{ gap: 20 }}>
+        <div className="segmented">
           {["3d", "2d"].map((v) => (
             <button
               key={v}
               type="button"
               aria-pressed={view === v}
               onClick={() => setView(v)}
-              style={{ ...s.btn, ...(view === v ? s.btnActive : null) }}
             >
               {t(v === "3d" ? "director3dView" : "director2dView")}
             </button>
@@ -71,86 +71,49 @@ export default function DirectorFieldPanel({ workdir, files, params, table, onUs
         </div>
 
         {timeline.length > 1 ? (
-          <div style={s.timeline}>
-            <button type="button" style={s.btn} onClick={() => goTo(index - 1)} title={t("directorTimelinePrev")}>◀</button>
+          <div className="timeline">
+            <button type="button" className="btn small icon" onClick={() => goTo(index - 1)} title={t("directorTimelinePrev")}><ChevronLeftIcon /></button>
             <button
               type="button"
-              style={s.btn}
+              className="btn small icon"
               onClick={togglePlay}
               title={playing ? t("directorTimelinePause") : t("directorTimelinePlay")}
             >
-              {playing ? "⏸" : "▶"}
+              {playing ? <PauseIcon /> : <PlayIcon />}
             </button>
-            <button type="button" style={s.btn} onClick={() => goTo(index + 1)} title={t("directorTimelineNext")}>▶|</button>
+            <button type="button" className="btn small icon" onClick={() => goTo(index + 1)} title={t("directorTimelineNext")}><ChevronRightIcon /></button>
             <input
               type="range"
               min={0}
               max={last}
               value={index}
               onChange={(e) => goTo(Number(e.target.value))}
-              style={s.range}
               aria-label={t("directorTimelineFrame", { index: index + 1, total: timeline.length })}
             />
           </div>
         ) : null}
 
-        <button type="button" style={s.btn} onClick={() => onUseAsInitialCondition(path)}>
+        <button type="button" className="btn small" onClick={() => onUseAsInitialCondition(path)}>
           {t("useAsIc")}
         </button>
       </div>
 
-      <div style={s.caption}>
-        {[at, t("directorTimelineFrame", { index: index + 1, total: timeline.length }), path].filter(Boolean).join(" · ")}
+      <div className="row" style={{ gap: 18 }}>
+        {at ? <h2>{at}</h2> : null}
+        <span className="muted">{t("directorTimelineFrame", { index: index + 1, total: timeline.length })}</span>
+        <span className="muted mono">{path}</span>
       </div>
 
-      {loaded.error ? <div style={s.warn}>{t("readError", { error: loaded.error })}</div> : null}
-      {loaded.parsed?.truncated ? <div style={s.warn}>{t("snapshotTruncated")}</div> : null}
+      {loaded.error ? <div className="notice">{t("readError", { error: loaded.error })}</div> : null}
+      {loaded.parsed?.truncated ? <div className="notice">{t("snapshotTruncated")}</div> : null}
 
       {!loaded.parsed ? (
-        loaded.error ? null : <div style={s.message}>{t("loadingResults")}</div>
+        loaded.error ? null : <div className="message">{t("loadingResults")}</div>
       ) : view === "3d" ? (
-        <DirectorField3DViewer parsed={loaded.parsed} polar={polar} height={540} />
+        <DirectorField3DViewer parsed={loaded.parsed} polar={polar} height="clamp(400px, calc(100vh - 318px), 760px)" />
       ) : (
         <DirectorSlice parsed={loaded.parsed} polar={polar} height={560} />
       )}
     </div>
   );
 }
-
-const s = {
-  wrap: {
-    display: "grid",
-    gap: 12,
-    padding: 14,
-    border: "1px solid var(--border-soft)",
-    borderRadius: 18,
-    background: "var(--panel)",
-    boxShadow: "var(--shadow-soft)",
-    minWidth: 0,
-  },
-  bar: { display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" },
-  group: { display: "flex", gap: 6 },
-  timeline: { display: "flex", gap: 6, alignItems: "center", flex: 1, minWidth: 260 },
-  range: { flex: 1, minWidth: 80 },
-  btn: {
-    border: "1px solid var(--border)",
-    background: "var(--bg-surface-2)",
-    color: "var(--text-main)",
-    borderRadius: 10,
-    padding: "7px 11px",
-    cursor: "pointer",
-    fontWeight: 850,
-    fontSize: 12,
-  },
-  btnActive: { background: "var(--red)", border: "1px solid var(--red)", color: "white" },
-  caption: { fontSize: 13, fontWeight: 800, color: "var(--muted)" },
-  message: { padding: 30, textAlign: "center", color: "var(--muted)", fontWeight: 800 },
-  warn: {
-    padding: "8px 12px",
-    borderRadius: 10,
-    fontSize: 12,
-    fontWeight: 800,
-    background: "rgba(245,158,11,0.14)",
-    border: "1px solid rgba(245,158,11,0.45)",
-  },
-};

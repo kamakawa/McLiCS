@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useUi } from "../components/Shell.jsx";
 import {
   getAllHelpParams,
@@ -14,29 +14,45 @@ export function ParamHelp({ paramKey }) {
   const info = getParamHelp(paramKey, lang);
   const [open, setOpen] = useState(false);
 
+  // Fecha ao clicar fora ou com Esc.
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e) => {
+      if (!ref.current?.contains(e.target)) setOpen(false);
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
   if (!info) return null;
 
   return (
-    <span style={s.wrap}>
+    <span className="help" ref={ref}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        style={{
-          ...s.iconBtn,
-          ...(open ? s.iconBtnOpen : null),
-        }}
+        aria-expanded={open}
+        aria-label={`${paramKey}: ${ui.tooltipMore}`}
         title={open ? ui.tooltipLess : ui.tooltipMore}
       >
         ?
       </button>
 
       {open ? (
-        <div style={s.popover}>
-          <div style={s.popTitle}>{paramKey}</div>
-          <div style={s.popShort}>{info.short}</div>
-          {info.long ? <div style={s.popLong}>{info.long}</div> : null}
+        <div className="help-pop">
+          <h3>{paramKey}</h3>
+          <div>{info.short}</div>
+          {info.long ? <div className="muted">{info.long}</div> : null}
           {Array.isArray(info.options) && info.options.length ? (
-            <div style={s.popOptions}>
+            <div>
               <b>{ui.optionsLabel}:</b> {info.options.join(", ")}
             </div>
           ) : null}
@@ -70,230 +86,36 @@ export function ParameterHelpPanel() {
   }, [allParams, orderedSections]);
 
   return (
-    <div style={s.panel}>
-      <div style={s.panelHead}>
-        <div>
-          <div style={s.panelTitle}>{ui.guideTitle}</div>
-          <div style={s.panelSub}>{ui.guideSub}</div>
-        </div>
+    <div className="guide">
+      <div>
+        <h2>{ui.guideTitle}</h2>
+        <p className="muted">{ui.guideSub}</p>
       </div>
 
-      <div style={s.sectionsWrap}>
-        {orderedSections.map((sectionKey) => {
-          const items = grouped[sectionKey] || [];
-          if (!items.length) return null;
+      {orderedSections.map((sectionKey) => {
+        const items = grouped[sectionKey] || [];
+        if (!items.length) return null;
 
-          return (
-            <div key={sectionKey} style={s.sectionCard}>
-              <div style={s.sectionTitle}>{sections[sectionKey] || sectionKey}</div>
-
-              <div style={s.helpGrid}>
-                {items.map((item) => (
-                  <div key={item.key} style={s.helpItem}>
-                    <div style={s.helpItemTop}>
-                      <div style={s.helpKey}>{item.key}</div>
-                      <div style={s.helpCategory}>
-                        {ui.categoryLabel}: {sections[item.category] || item.category}
-                      </div>
+        return (
+          <section key={sectionKey}>
+            <h2>{sections[sectionKey] || sectionKey}</h2>
+            <div className="guide-grid">
+              {items.map((item) => (
+                <div key={item.key} className="guide-item">
+                  <h3>{item.key}</h3>
+                  <div>{item.short}</div>
+                  {item.long ? <div className="muted">{item.long}</div> : null}
+                  {Array.isArray(item.options) && item.options.length ? (
+                    <div>
+                      <b>{ui.optionsLabel}:</b> {item.options.join(", ")}
                     </div>
-
-                    <div style={s.helpLabel}>{ui.shortLabel}</div>
-                    <div style={s.helpText}>{item.short}</div>
-
-                    {item.long ? (
-                      <>
-                        <div style={{ ...s.helpLabel, marginTop: 8 }}>{ui.longLabel}</div>
-                        <div style={s.helpText}>{item.long}</div>
-                      </>
-                    ) : null}
-
-                    {Array.isArray(item.options) && item.options.length ? (
-                      <>
-                        <div style={{ ...s.helpLabel, marginTop: 8 }}>{ui.optionsLabel}</div>
-                        <div style={s.helpText}>{item.options.join(", ")}</div>
-                      </>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
+                  ) : null}
+                </div>
+              ))}
             </div>
-          );
-        })}
-      </div>
+          </section>
+        );
+      })}
     </div>
   );
 }
-
-const s = {
-  wrap: {
-    position: "relative",
-    display: "inline-flex",
-    alignItems: "center",
-    marginLeft: 6,
-  },
-
-  iconBtn: {
-    width: 18,
-    height: 18,
-    minWidth: 18,
-    borderRadius: 999,
-    border: "1px solid rgba(29,29,29,0.18)",
-    background: "rgba(245,247,248,0.85)",
-    color: "var(--black)",
-    fontSize: 11,
-    fontWeight: 950,
-    lineHeight: 1,
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    cursor: "pointer",
-    padding: 0,
-    boxShadow: "0 6px 14px rgba(29,29,29,0.06)",
-  },
-
-  iconBtnOpen: {
-    border: "1px solid rgba(230,57,70,0.25)",
-    boxShadow: "0 10px 22px rgba(230,57,70,0.16)",
-  },
-
-  popover: {
-    position: "absolute",
-    top: "calc(100% + 8px)",
-    left: 0,
-    width: 300,
-    zIndex: 30,
-    border: "1px solid rgba(29,29,29,0.10)",
-    background: "var(--panel)",
-    color: "var(--black)",
-    borderRadius: 14,
-    padding: 12,
-    boxShadow: "0 16px 38px rgba(29,29,29,0.12)",
-  },
-
-  popTitle: {
-    fontWeight: 950,
-    letterSpacing: "-0.02em",
-    marginBottom: 6,
-  },
-
-  popShort: {
-    fontSize: 12,
-    fontWeight: 850,
-    color: "var(--black)",
-    lineHeight: 1.45,
-    marginBottom: 8,
-  },
-
-  popLong: {
-    fontSize: 12,
-    color: "var(--muted)",
-    fontWeight: 700,
-    lineHeight: 1.55,
-  },
-
-  popOptions: {
-    marginTop: 8,
-    fontSize: 12,
-    color: "var(--black)",
-    fontWeight: 700,
-    lineHeight: 1.45,
-  },
-
-  panel: {
-    background: "var(--panel)",
-    border: "1px solid var(--border)",
-    borderRadius: 22,
-    boxShadow: "0 16px 38px rgba(29,29,29,0.06)",
-    padding: 18,
-    display: "grid",
-    gap: 14,
-  },
-
-  panelHead: {
-    display: "flex",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    gap: 12,
-    flexWrap: "wrap",
-  },
-
-  panelTitle: {
-    fontWeight: 950,
-    fontSize: 16,
-    letterSpacing: "-0.02em",
-  },
-
-  panelSub: {
-    marginTop: 4,
-    fontSize: 12,
-    color: "var(--muted)",
-    fontWeight: 700,
-    lineHeight: 1.5,
-  },
-
-  sectionsWrap: {
-    display: "grid",
-    gap: 14,
-  },
-
-  sectionCard: {
-    border: "1px solid rgba(29,29,29,0.08)",
-    borderRadius: 18,
-    padding: 14,
-    background: "rgba(245,247,248,0.38)",
-    display: "grid",
-    gap: 12,
-  },
-
-  sectionTitle: {
-    fontWeight: 950,
-    letterSpacing: "-0.02em",
-  },
-
-  helpGrid: {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))",
-    gap: 12,
-  },
-
-  helpItem: {
-    border: "1px solid rgba(29,29,29,0.08)",
-    borderRadius: 16,
-    padding: 12,
-    background: "rgba(255,255,255,0.72)",
-    display: "grid",
-    gap: 4,
-  },
-
-  helpItemTop: {
-    display: "grid",
-    gap: 3,
-    marginBottom: 4,
-  },
-
-  helpKey: {
-    fontWeight: 950,
-    color: "var(--black)",
-  },
-
-  helpCategory: {
-    fontSize: 11,
-    color: "var(--muted)",
-    fontWeight: 800,
-  },
-
-  helpLabel: {
-    fontSize: 11,
-    textTransform: "uppercase",
-    letterSpacing: "0.04em",
-    color: "var(--muted)",
-    fontWeight: 900,
-  },
-
-  helpText: {
-    fontSize: 12,
-    color: "var(--black)",
-    fontWeight: 700,
-    lineHeight: 1.5,
-  },
-};

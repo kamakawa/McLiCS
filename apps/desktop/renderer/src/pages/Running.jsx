@@ -4,7 +4,7 @@ import { useUi } from "../components/Shell.jsx";
 import BandChart from "../components/BandChart.jsx";
 import DirectorSlice from "../components/DirectorSlice.jsx";
 import { buildDirectorFieldTimeline } from "../utils/directorField.js";
-import { axisLabel, quantityLabel, xText } from "../utils/describe.js";
+import { axisLabel, quantityLabel, runTitle, xText } from "../utils/describe.js";
 import { sweepPoints } from "../utils/params.js";
 import { quantitySeries } from "../utils/poData.js";
 import { readSnapshot, readTable } from "../utils/runData.js";
@@ -14,7 +14,7 @@ const api = window.mclics;
 export default function Running() {
   const nav = useNavigate();
   const loc = useLocation();
-  const { t } = useUi();
+  const { t, lang } = useUi();
 
   const { runId, runMeta, setupParams } = loc.state || {};
   const meta = runMeta || {};
@@ -41,10 +41,6 @@ export default function Running() {
       alert(t("cancelError", { error: String(e) }));
     }
   };
-
-  useEffect(() => {
-    ensureRunningAnimations();
-  }, []);
 
   useEffect(() => {
     const timer = setInterval(() => setElapsedMs(Date.now() - startedAt), 250);
@@ -262,164 +258,104 @@ export default function Running() {
       : t("statusStarting");
 
   return (
-    <div style={s.page}>
-      <div style={s.hero}>
-        <div style={s.heroGlow} />
-
-        <div style={s.heroLeft}>
-          <div style={s.dotWrap}>
-            <div style={s.dotPulseRing} />
-            <div style={s.dot} />
-          </div>
-
-          <div style={{ display: "grid", gap: 6 }}>
-            <div style={s.titleRow}>
-              <div style={s.title}>{t("execution")}</div>
-              <span style={badgeStyle(status)}>{statusLabel}</span>
-              {meta?.mode ? (
-                <span style={badgeStyle(meta.mode.toUpperCase(), true)}>{meta.mode.toUpperCase()}</span>
-              ) : null}
-              <span style={s.timer}>{fmtTime(elapsedMs)}</span>
-            </div>
-
-            <div style={s.subtitle}>
-              {lines.length === 0 ? t("waitingOutput") : t("liveOutput")}
-            </div>
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <h1>{t("execution")}</h1>
+          <div className="muted row" style={{ gap: 16 }}>
+            <span className={status === "running" ? "state running" : "state"}>{statusLabel}</span>
+            {meta?.mode ? <span>{meta.mode.toUpperCase()}</span> : null}
+            {setupParams ? <span>{runTitle(t, lang, { params: setupParams, startedAt }).kind}</span> : null}
+            <span className="mono">{displayRunId}</span>
           </div>
         </div>
-
-        <div style={s.actions}>
-          <button style={s.btnGhost} className="mclics-btn-hover" onClick={copyLogs} title={t("copyLogsTitle")}>
-            {t("copyLogs")}
-          </button>
-
-          <button style={s.btnGhost} className="mclics-btn-hover" onClick={clearLogs} title={t("clearConsoleTitle")}>
-            {t("clear")}
-          </button>
-
-          <button
-            style={s.btnGhost}
-            className="mclics-btn-hover"
-            onClick={() => setAutoScroll((v) => !v)}
-            title={t("autoScrollTitle")}
-          >
-            {`${t("autoScroll")}: ${autoScroll ? t("on") : t("off")}`}
-          </button>
-
-          <button style={s.btnCancel} className="mclics-btn-hover" onClick={cancel} title={t("cancelTitle")}>
-            {t("cancel")}
-          </button>
-        </div>
+        <button type="button" className="btn danger" onClick={cancel} title={t("cancelTitle")}>
+          {t("cancel")}
+        </button>
       </div>
 
-      <div style={s.dynamicGrid}>
-        <div style={s.dynamicCard}>
-          <div style={s.dynamicLabel}>{t("currentActivity")}</div>
-          <div key={`${status}-${statusMsgIndex}`} style={s.dynamicMessage}>
-            {currentStatusMessage}
-          </div>
-        </div>
-
-        <div style={s.dynamicCard}>
-          <div style={s.dynamicLabel}>{t("scientificNote")}</div>
-          <div key={`fact-${factIndex}`} style={s.dynamicFact}>
-            {currentFact}
-          </div>
-        </div>
-      </div>
-
-      <div style={s.dynamicCard}>
-        <div style={s.progressTop}>
-          <div style={s.dynamicLabel}>{t("progressTitle")}</div>
-          <div style={s.consoleHint}>{displayRunId}</div>
-        </div>
-        <div style={s.dynamicMessage}>
-          {done ? t("runPoints", { done, total: total ?? "?" }) : t("progressWaiting")}
-          {done ? ` · ${t("progressNow", { x: xText(table, table.rows[done - 1][0]) })}` : ""}
-          {eta ? ` · ${t("progressEta", { time: fmtTime(eta) })}` : ""}
+      <section className="running-now">
+        <div className="line" style={{ alignItems: "baseline" }}>
+          <h2>{done ? t("runPoints", { done, total: total ?? "?" }) : t("progressWaiting")}</h2>
+          <h2 style={{ fontVariantNumeric: "tabular-nums" }}>{fmtTime(elapsedMs)}</h2>
         </div>
         <div
-          style={s.progressTrack}
+          className="progress"
           role="progressbar"
           aria-label={t("progressTitle")}
           aria-valuemin={0}
           aria-valuemax={total || 1}
           aria-valuenow={done}
         >
-          <div style={{ ...s.progressBar, width: `${total ? Math.min(100, (done / total) * 100) : 0}%` }} />
+          <div style={{ width: `${total ? Math.min(100, (done / total) * 100) : 0}%` }} />
         </div>
-      </div>
-
-      {done ? (
-        <div style={s.chartsGrid}>
-          {["S", "E"].map((id) => (
-            <BandChart
-              key={id}
-              title={quantityLabel(t, id)}
-              xLabel={axisLabel(t, table)}
-              yLabel={id}
-              accent={id === "S" ? "var(--red)" : "var(--chart-2)"}
-              series={quantitySeries(table, id)}
-              integerX={table.sweep === "block"}
-            />
-          ))}
+        <div className="line muted">
+          <span>{done ? t("progressNow", { x: xText(table, table.rows[done - 1][0]) }) : currentStatusMessage}</span>
+          {eta ? <span>{t("progressEta", { time: fmtTime(eta) })}</span> : null}
         </div>
-      ) : null}
+      </section>
 
-      <div style={s.dualPanel}>
-        <div style={s.consoleCard}>
-          <div style={s.consoleHeader}>
-            <div>
-              <div style={s.consoleTitleRow}>
-                <div style={s.consoleTitle}>{t("console")}</div>
-                {status === "running" ? (
-                  <span style={s.liveWrap}>
-                    <span style={s.liveDot} />
-                    <span style={s.liveLabel}>{t("statusRunning")}</span>
-                  </span>
-                ) : null}
-              </div>
-              <div style={s.consoleHint}>{t("runningTip")}</div>
-            </div>
-          </div>
-
-          <div ref={boxRef} style={s.console}>
-            {lines.length === 0 ? (
-              <div style={s.empty}>
-                <div style={s.emptyTitle}>{t("noOutputYet")}</div>
-                <div style={s.emptyText}>{t("noOutputYetText")}</div>
-              </div>
-            ) : (
-              lines.map((l, i) => {
-                const isError = l.toLowerCase().includes("error");
-
-                return (
-                  <div
-                    key={i}
-                    style={{
-                      ...s.line,
-                      color: isError ? "var(--bad)" : "var(--text)",
-                      animation: "mclicsFadeSlide 260ms ease",
-                    }}
-                  >
-                    {l}
-                  </div>
-                );
-              })
-            )}
-          </div>
+      <div className="running-grid">
+        <div className="stack" style={{ gap: 28 }}>
+          {done ? (
+            ["S", "E"].map((id) => (
+              <BandChart
+                key={id}
+                title={quantityLabel(t, id)}
+                xLabel={axisLabel(t, table)}
+                yLabel={id}
+                series={quantitySeries(table, id)}
+                integerX={table.sweep === "block"}
+              />
+            ))
+          ) : (
+            <section>
+              <h2>{t("scientificNote")}</h2>
+              <p className="muted" style={{ maxWidth: "60ch", minHeight: "3em", marginTop: 4 }}>{currentFact}</p>
+            </section>
+          )}
         </div>
 
-        <div style={s.previewCard}>
+        <section className="stack">
           <div>
-            <div style={s.consoleTitle}>{t("livePreview")}</div>
-            <div style={s.consoleHint}>{snapshot.path || t("livePreviewWaiting")}</div>
+            <h2>{t("livePreview")}</h2>
+            <div className="muted small">{snapshot.path || t("livePreviewWaiting")}</div>
           </div>
           {snapshot.parsed ? (
-            <DirectorSlice parsed={snapshot.parsed} polar={setupParams?.potential === "pear"} height={420} />
+            <DirectorSlice parsed={snapshot.parsed} polar={setupParams?.potential === "pear"} height={480} />
           ) : null}
-        </div>
+        </section>
       </div>
+
+      <section>
+        <div className="table-bar">
+          <div>
+            <h2>{t("console")}</h2>
+            <div className="muted small">{lines.length ? t("runningTip") : t("waitingOutput")}</div>
+          </div>
+          <label className="check push" title={t("autoScrollTitle")}>
+            <input type="checkbox" checked={autoScroll} onChange={(e) => setAutoScroll(e.target.checked)} />
+            {t("autoScroll")}
+          </label>
+          <button type="button" className="btn small" onClick={copyLogs} title={t("copyLogsTitle")}>
+            {t("copyLogs")}
+          </button>
+          <button type="button" className="btn small" onClick={clearLogs} title={t("clearConsoleTitle")}>
+            {t("clear")}
+          </button>
+        </div>
+        <div ref={boxRef} className="console">
+          {lines.length === 0 ? (
+            <span className="muted">{t("noOutputYetText")}</span>
+          ) : (
+            lines.map((l, i) => (
+              <div key={i} className={l.toLowerCase().includes("error") ? "error" : undefined}>
+                {l}
+              </div>
+            ))
+          )}
+        </div>
+      </section>
     </div>
   );
 }
@@ -428,410 +364,3 @@ function formatDisplayRunId(id) {
   if (!id) return "";
   return `McLiCS-${id}`;
 }
-
-function ensureRunningAnimations() {
-  if (document.getElementById("mclics-running-animations")) return;
-
-  const style = document.createElement("style");
-  style.id = "mclics-running-animations";
-  style.innerHTML = `
-    @keyframes mclicsPulse {
-      0% { transform: scale(0.95); opacity: 0.55; }
-      70% { transform: scale(1.45); opacity: 0; }
-      100% { transform: scale(1.55); opacity: 0; }
-    }
-
-    @keyframes mclicsFloat {
-      0% { transform: translateY(0px); }
-      50% { transform: translateY(-2px); }
-      100% { transform: translateY(0px); }
-    }
-
-    @keyframes mclicsGlow {
-      0% { box-shadow: 0 0 0 rgba(230,57,70,0.00); }
-      50% { box-shadow: 0 0 24px rgba(230,57,70,0.18); }
-      100% { box-shadow: 0 0 0 rgba(230,57,70,0.00); }
-    }
-
-    @keyframes mclicsFadeSlide {
-      0% { opacity: 0; transform: translateY(8px); }
-      100% { opacity: 1; transform: translateY(0); }
-    }
-
-    @keyframes mclicsBlink {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.25; }
-    }
-
-    @keyframes mclicsBadgePulseGreen {
-      0%, 100% { box-shadow: 0 0 0 0 rgba(30,160,70,0); }
-      50% { box-shadow: 0 0 14px 2px rgba(30,160,70,0.35); }
-    }
-
-    @keyframes mclicsBadgePulseCyan {
-      0%, 100% { box-shadow: 0 0 0 0 rgba(0,200,255,0); }
-      50% { box-shadow: 0 0 14px 2px rgba(0,200,255,0.35); }
-    }
-
-    .mclics-btn-hover{
-      transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease;
-    }
-
-    .mclics-btn-hover:hover{
-      transform: translateY(-2px);
-    }
-
-  `;
-  document.head.appendChild(style);
-}
-
-function badgeStyle(status, accent = false) {
-  return {
-    ...s.badge,
-    border: accent
-      ? "1px solid rgba(230,57,70,0.30)"
-      : status === "running"
-      ? "1px solid rgba(30,160,70,0.24)"
-      : status === "compiling"
-      ? "1px solid rgba(0,200,255,0.24)"
-      : "1px solid var(--line)",
-    background: accent
-      ? "rgba(230,57,70,0.12)"
-      : status === "running"
-      ? "rgba(30,160,70,0.10)"
-      : status === "compiling"
-      ? "rgba(0,200,255,0.10)"
-      : "var(--surface-2)",
-    color: "var(--text)",
-    animation: !accent && status === "running"
-      ? "mclicsBadgePulseGreen 2.2s ease-in-out infinite"
-      : !accent && status === "compiling"
-      ? "mclicsBadgePulseCyan 2.2s ease-in-out infinite"
-      : "none",
-  };
-}
-
-const s = {
-  page: {
-    display: "grid",
-    gap: 14,
-    position: "relative",
-    background:
-      "radial-gradient(900px 420px at 12% -10%, rgba(230,57,70,0.05), transparent 60%), " +
-      "radial-gradient(700px 420px at 100% 30%, rgba(230,57,70,0.04), transparent 60%)",
-  },
-
-  hero: {
-    position: "relative",
-    overflow: "hidden",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 14,
-    padding: 18,
-    borderRadius: 24,
-    border: "1px solid var(--border-soft)",
-    background: "var(--panel)",
-    backdropFilter: "blur(var(--glass-blur))",
-    WebkitBackdropFilter: "blur(var(--glass-blur))",
-    boxShadow: "var(--shadow)",
-  },
-
-  heroGlow: {
-    position: "absolute",
-    right: -80,
-    top: -80,
-    width: 220,
-    height: 220,
-    borderRadius: "50%",
-    background: "radial-gradient(circle, rgba(230,57,70,0.12), transparent 68%)",
-    pointerEvents: "none",
-  },
-
-  heroLeft: {
-    position: "relative",
-    zIndex: 1,
-    display: "flex",
-    alignItems: "center",
-    gap: 14,
-  },
-
-  dotWrap: {
-    position: "relative",
-    width: 52,
-    height: 52,
-    borderRadius: 18,
-    display: "grid",
-    placeItems: "center",
-    background: "rgba(230,57,70,0.10)",
-    border: "1px solid rgba(230,57,70,0.18)",
-    animation: "mclicsGlow 2s ease-in-out infinite",
-  },
-
-  dotPulseRing: {
-    position: "absolute",
-    width: 14,
-    height: 14,
-    borderRadius: 999,
-    background: "rgba(230,57,70,0.30)",
-    animation: "mclicsPulse 1.8s ease-out infinite",
-  },
-
-  dot: {
-    position: "relative",
-    zIndex: 1,
-    width: 12,
-    height: 12,
-    borderRadius: 999,
-    background: "var(--red)",
-  },
-
-  titleRow: {
-    display: "flex",
-    alignItems: "center",
-    gap: 8,
-    flexWrap: "wrap",
-  },
-
-  title: {
-    fontWeight: 1000,
-    fontSize: 22,
-    letterSpacing: "-0.04em",
-  },
-
-  subtitle: {
-    color: "var(--muted)",
-    fontWeight: 700,
-    fontSize: 13,
-  },
-
-  timer: {
-    fontWeight: 950,
-    padding: "7px 10px",
-    borderRadius: 999,
-    background: "var(--surface-2)",
-    border: "1px solid var(--line)",
-    animation: "mclicsFloat 2.2s ease-in-out infinite",
-  },
-
-  badge: {
-    fontSize: 12,
-    fontWeight: 900,
-    borderRadius: 999,
-    padding: "6px 10px",
-  },
-
-  actions: {
-    position: "relative",
-    zIndex: 1,
-    display: "flex",
-    gap: 10,
-    flexWrap: "wrap",
-  },
-
-  btnGhost: {
-    minHeight: 44,
-    border: "1px solid var(--line)",
-    background: "var(--surface-2)",
-    color: "var(--text)",
-    borderRadius: 14,
-    padding: "0 14px",
-    cursor: "pointer",
-    fontWeight: 850,
-    boxShadow: "var(--shadow-soft)",
-  },
-
-  btnCancel: {
-    minHeight: 44,
-    border: "1px solid rgba(230,57,70,0.35)",
-    background: "rgba(230,57,70,0.10)",
-    color: "var(--red)",
-    borderRadius: 14,
-    padding: "0 16px",
-    cursor: "pointer",
-    fontWeight: 950,
-    boxShadow: "none",
-  },
-
-  dynamicGrid: {
-    display: "grid",
-    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-    gap: 14,
-  },
-
-  dynamicCard: {
-    display: "grid",
-    gap: 10,
-    padding: 16,
-    borderRadius: 20,
-    border: "1px solid var(--border-soft)",
-    background: "var(--panel)",
-    backdropFilter: "blur(var(--glass-blur))",
-    WebkitBackdropFilter: "blur(var(--glass-blur))",
-    boxShadow: "var(--shadow-soft)",
-    minHeight: 108,
-    alignContent: "start",
-  },
-
-  dynamicLabel: {
-    fontSize: 12,
-    fontWeight: 900,
-    letterSpacing: "0.08em",
-    textTransform: "uppercase",
-    color: "var(--muted)",
-  },
-
-  dynamicMessage: {
-    fontSize: 20,
-    fontWeight: 950,
-    lineHeight: 1.25,
-    color: "var(--text)",
-    letterSpacing: "-0.03em",
-    animation: "mclicsFadeSlide 320ms ease",
-  },
-
-  dynamicFact: {
-    fontSize: 15,
-    lineHeight: 1.6,
-    color: "var(--text)",
-    fontWeight: 750,
-    animation: "mclicsFadeSlide 320ms ease",
-  },
-
-  progressTop: { display: "flex", justifyContent: "space-between", gap: 10 },
-  progressTrack: { height: 8, borderRadius: 999, background: "var(--panel-2)", overflow: "hidden" },
-  progressBar: { height: "100%", borderRadius: 999, background: "var(--red)", transition: "width 400ms ease" },
-  chartsGrid: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(420px, 1fr))", gap: 14 },
-
-  dualPanel: {
-    display: "grid",
-    gridTemplateColumns: "1.1fr 0.9fr",
-    gap: 14,
-    alignItems: "start",
-  },
-
-  consoleCard: {
-    minHeight: 520,
-    padding: 16,
-    borderRadius: 22,
-    border: "1px solid var(--border-soft)",
-    background: "var(--panel)",
-    backdropFilter: "blur(var(--glass-blur))",
-    WebkitBackdropFilter: "blur(var(--glass-blur))",
-    boxShadow: "var(--shadow)",
-    display: "grid",
-    gap: 12,
-  },
-
-  previewCard: {
-    minHeight: 520,
-    padding: 16,
-    borderRadius: 22,
-    border: "1px solid var(--border-soft)",
-    background: "var(--panel)",
-    boxShadow: "var(--shadow)",
-    display: "grid",
-    gap: 12,
-    alignContent: "start",
-  },
-
-  consoleHeader: {
-    display: "flex",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-
-  consoleTitleRow: {
-    display: "flex",
-    alignItems: "center",
-    gap: 10,
-  },
-
-  consoleTitle: {
-    fontSize: 16,
-    fontWeight: 950,
-    letterSpacing: "-0.02em",
-    color: "var(--text)",
-  },
-
-  liveWrap: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: 5,
-    padding: "3px 8px",
-    borderRadius: 999,
-    background: "rgba(30,160,70,0.10)",
-    border: "1px solid rgba(30,160,70,0.24)",
-  },
-
-  liveDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 999,
-    background: "#1ea046",
-    animation: "mclicsBlink 1.4s ease-in-out infinite",
-  },
-
-  liveLabel: {
-    fontSize: 10,
-    fontWeight: 900,
-    letterSpacing: "0.06em",
-    textTransform: "uppercase",
-    color: "#1ea046",
-  },
-
-  consoleHint: {
-    marginTop: 4,
-    fontSize: 12,
-    color: "var(--muted)",
-    fontWeight: 700,
-    lineHeight: 1.45,
-    wordBreak: "break-word",
-  },
-
-  console: {
-    minHeight: 420,
-    maxHeight: "64vh",
-    overflow: "auto",
-    borderRadius: 18,
-    border: "1px solid var(--line)",
-    background: "var(--surface-2)",
-    padding: 14,
-    display: "grid",
-    gap: 6,
-  },
-
-  line: {
-    fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-    fontSize: 12,
-    lineHeight: 1.45,
-    color: "var(--text)",
-    whiteSpace: "pre-wrap",
-    wordBreak: "break-word",
-  },
-
-  empty: {
-    minHeight: 240,
-    display: "grid",
-    placeItems: "center",
-    textAlign: "center",
-    padding: 18,
-  },
-
-  emptyTitle: {
-    fontSize: 18,
-    fontWeight: 900,
-    color: "var(--text)",
-    marginBottom: 8,
-  },
-
-  emptyText: {
-    fontSize: 13,
-    color: "var(--muted)",
-    lineHeight: 1.6,
-    maxWidth: 520,
-    whiteSpace: "pre-wrap",
-  },
-
-};

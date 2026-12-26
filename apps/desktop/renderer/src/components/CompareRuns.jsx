@@ -79,74 +79,76 @@ export default function CompareRuns({ workdir, params, table }) {
   const averageChart = average?.table && availableCharts(average.table, params).find((c) => c.id === active.id);
 
   return (
-    <div style={s.grid}>
-      <div style={s.panel}>
-        <div style={s.title}>{t("compare")}</div>
-        <div style={s.sub}>{t("compareSub")} {t("compareLimit")}</div>
-        {list.status === "loading" ? <div style={s.sub}>{t("runsLoading")}</div> : null}
-        {list.status === "error" ? <div style={s.warn}>{t("runsError", { error: list.error })}</div> : null}
-        {list.status === "ready" && !others.length ? <div style={s.sub}>{t("compareNone")}</div> : null}
-        {error ? <div style={s.warn}>{error}</div> : null}
-        <div style={s.list}>
+    <div className="split">
+      <section className="stack">
+        <div>
+          <h2>{t("compare")}</h2>
+          <p className="muted small">{t("compareSub")} {t("compareLimit")}</p>
+        </div>
+        {list.status === "loading" ? <div className="muted">{t("runsLoading")}</div> : null}
+        {list.status === "error" ? <div className="notice error">{t("runsError", { error: list.error })}</div> : null}
+        {list.status === "ready" && !others.length ? <div className="muted">{t("compareNone")}</div> : null}
+        {error ? <div className="notice error">{error}</div> : null}
+        <div className="list file-list" style={{ marginTop: 0 }}>
           {others.map((run) => {
             const { kind, when } = runTitle(t, lang, run);
             const checked = chosen.some((c) => c.run.workdir === run.workdir);
             const diff = differingKeys([params, run.params]);
             return (
-              <label key={run.workdir} style={s.item}>
+              <label key={run.workdir} className="list-row" style={{ gridTemplateColumns: "auto minmax(0, 1fr)", columnGap: 10, alignItems: "start" }}>
                 <input
                   type="checkbox"
+                  style={{ marginTop: 4 }}
                   checked={checked}
                   disabled={!checked && all.length >= MAX_CURVES}
                   onChange={() => toggle(run)}
                 />
-                <span style={s.itemText}>
-                  <b>{kind}</b>
-                  <span style={s.sub}>{when}</span>
-                  {diff.length ? <span style={s.sub}>{curveName(run.params, diff, 0).slice(3)}</span> : null}
+                <span>
+                  <h3>{kind}</h3>
+                  <div className="muted small">{when}</div>
+                  {diff.length ? <div className="small">{curveName(run.params, diff, 0).slice(3)}</div> : null}
                 </span>
               </label>
             );
           })}
         </div>
-      </div>
+      </section>
 
-      <div style={s.panel}>
-        <div style={s.quantity}>
-          <span style={s.sub}>{t("quantity")}</span>
+      <section className="stack">
+        <div className="field" style={{ maxWidth: 360 }}>
+          <span className="field-label">{t("quantity")}</span>
           <Select
             value={active.id}
             onChange={setQuantity}
             options={options.map((c) => ({ value: c.id, label: quantityLabel(t, c.id) }))}
           />
         </div>
-        <div style={s.sub}>{quantityHint(t, active.id)}</div>
+        <p className="muted small">{quantityHint(t, active.id)}</p>
         <LineChart curves={curves} xLabel={axisLabel(t, table)} yLabel={active.symbol} integerX={table.sweep === "block"} />
 
         {chosen.length ? (
-          <div style={s.replicas}>
-            <div style={s.title}>{t("replicasTitle")}</div>
+          <div className="stack" style={{ marginTop: 20 }}>
+            <h2>{t("replicasTitle")}</h2>
             {otherKeys.length ? (
-              <div style={s.sub}>{t("replicasNot", { keys: otherKeys.join(", ") })}</div>
+              <div className="muted">{t("replicasNot", { keys: otherKeys.join(", ") })}</div>
             ) : !average ? (
-              <div style={s.sub}>{t("replicasSame")}</div>
+              <div className="muted">{t("replicasSame")}</div>
             ) : average.error ? (
-              <div style={s.warn}>{t(average.error)}</div>
+              <div className="notice">{t(average.error)}</div>
             ) : (
               <>
-                <div style={s.sub}>{t("replicasSub", { n: all.length })}</div>
-                {average.skipped ? <div style={s.warn}>{t("replicasSkipped", { n: average.skipped })}</div> : null}
+                <div className="muted">{t("replicasSub", { n: all.length })}</div>
+                {average.skipped ? <div className="notice">{t("replicasSkipped", { n: average.skipped })}</div> : null}
                 {averageChart ? (
                   <BandChart
                     xLabel={axisLabel(t, table)}
                     yLabel={averageChart.symbol}
-                    accent="var(--red)"
                     series={averageChart.series}
                     integerX={table.sweep === "block"}
                   />
                 ) : null}
                 <div>
-                  <button type="button" style={s.btn} onClick={() => downloadText("po_average.dat", toPoDat(average.table))}>
+                  <button type="button" className="btn" onClick={() => downloadText("po_average.dat", toPoDat(average.table))}>
                     {t("replicasDownload")}
                   </button>
                 </div>
@@ -154,56 +156,7 @@ export default function CompareRuns({ workdir, params, table }) {
             )}
           </div>
         ) : null}
-      </div>
+      </section>
     </div>
   );
 }
-
-const s = {
-  grid: { display: "grid", gridTemplateColumns: "minmax(260px, 340px) minmax(0, 1fr)", gap: 14, alignItems: "start" },
-  panel: {
-    display: "grid",
-    gap: 10,
-    padding: 14,
-    border: "1px solid var(--border-soft)",
-    borderRadius: 18,
-    background: "var(--panel)",
-    boxShadow: "var(--shadow-soft)",
-    minWidth: 0,
-  },
-  title: { fontWeight: 950, letterSpacing: -0.2 },
-  sub: { color: "var(--muted)", fontWeight: 700, fontSize: 12, lineHeight: 1.45 },
-  list: { display: "grid", gap: 8, maxHeight: "60vh", overflow: "auto" },
-  item: {
-    display: "flex",
-    gap: 10,
-    alignItems: "flex-start",
-    padding: 10,
-    border: "1px solid var(--border)",
-    borderRadius: 12,
-    background: "var(--bg-surface-2)",
-    cursor: "pointer",
-    fontSize: 13,
-  },
-  itemText: { display: "grid", gap: 2, minWidth: 0, overflowWrap: "anywhere" },
-  quantity: { display: "flex", gap: 10, alignItems: "center" },
-  replicas: { display: "grid", gap: 10, borderTop: "1px solid var(--line)", paddingTop: 12 },
-  warn: {
-    padding: "8px 12px",
-    borderRadius: 10,
-    fontSize: 12,
-    fontWeight: 800,
-    background: "rgba(245,158,11,0.14)",
-    border: "1px solid rgba(245,158,11,0.45)",
-  },
-  btn: {
-    border: "1px solid var(--border)",
-    background: "var(--bg-surface-2)",
-    color: "var(--text-main)",
-    borderRadius: 10,
-    padding: "8px 12px",
-    cursor: "pointer",
-    fontWeight: 850,
-    fontSize: 12,
-  },
-};

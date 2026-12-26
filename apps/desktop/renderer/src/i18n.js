@@ -1,12 +1,12 @@
 import { EXTRA, EXTRA_LANGS } from "./i18nExtra.js";
 
 export const LANG_OPTIONS = [
-  { value: "en", label: "🇺🇸 EN" },
-  { value: "pt-BR", label: "🇧🇷 PT-BR" },
-  { value: "es", label: "🇪🇸 ES" },
-  { value: "fr", label: "🇫🇷 FR" },
-  { value: "ja", label: "🇯🇵 日本語" },
-  { value: "zh", label: "🇨🇳 中文" },
+  { value: "en", label: "English" },
+  { value: "pt-BR", label: "Português" },
+  { value: "es", label: "Español" },
+  { value: "fr", label: "Français" },
+  { value: "ja", label: "日本語" },
+  { value: "zh", label: "中文" },
 ];
 
 const LANG_ALIASES = {
