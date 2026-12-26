@@ -1,12 +1,12 @@
 import { EXTRA, EXTRA_LANGS } from "./i18nExtra.js";
 
 export const LANG_OPTIONS = [
-  { value: "en", label: "EN", flag: "us" },
-  { value: "pt-BR", label: "PT-BR", flag: "br" },
-  { value: "es", label: "ES", flag: "es" },
-  { value: "fr", label: "FR", flag: "fr" },
-  { value: "ja", label: "日本語", flag: "jp" },
-  { value: "zh", label: "中文", flag: "cn" },
+  { value: "en", label: "🇺🇸 EN" },
+  { value: "pt-BR", label: "🇧🇷 PT-BR" },
+  { value: "es", label: "🇪🇸 ES" },
+  { value: "fr", label: "🇫🇷 FR" },
+  { value: "ja", label: "🇯🇵 日本語" },
+  { value: "zh", label: "🇨🇳 中文" },
 ];
 
 const LANG_ALIASES = {
@@ -71,7 +71,6 @@ const dict = {
     addAnchoring: "+ Add Anchoring",
     runSimulation: "Run simulation",
     runSimulationSub: "CPU: make CPU → mc_sim_cpu • GPU: make → mc_sim",
-    gpuUnavailableWindows: "GPU mode is not available on Windows yet. Use Run CPU.",
     runCPU: "Run CPU",
     runGPU: "Run GPU",
     electronOnlyFeature: "This feature works only inside the Electron app.",
@@ -292,7 +291,6 @@ const dict = {
     addAnchoring: "+ Adicionar Ancoragem",
     runSimulation: "Executar simulação",
     runSimulationSub: "CPU: make CPU → mc_sim_cpu • GPU: make → mc_sim",
-    gpuUnavailableWindows: "O modo GPU ainda não está disponível no Windows. Use Executar CPU.",
     runCPU: "Executar CPU",
     runGPU: "Executar GPU",
     electronOnlyFeature: "Este recurso funciona apenas dentro do app Electron.",
@@ -513,7 +511,6 @@ const dict = {
     addAnchoring: "+ Ajouter Ancrage",
     runSimulation: "Lancer la simulation",
     runSimulationSub: "CPU: make CPU → mc_sim_cpu • GPU: make → mc_sim",
-    gpuUnavailableWindows: "Le mode GPU n’est pas encore disponible sous Windows. Utilisez Exécuter CPU.",
     runCPU: "Exécuter CPU",
     runGPU: "Exécuter GPU",
     electronOnlyFeature:
@@ -735,7 +732,6 @@ const dict = {
     addAnchoring: "+ Añadir Anclaje",
     runSimulation: "Ejecutar simulación",
     runSimulationSub: "CPU: make CPU → mc_sim_cpu • GPU: make → mc_sim",
-    gpuUnavailableWindows: "El modo GPU aún no está disponible en Windows. Usa Ejecutar CPU.",
     runCPU: "Ejecutar CPU",
     runGPU: "Ejecutar GPU",
     electronOnlyFeature: "Esta función solo funciona dentro de la app Electron.",
@@ -956,7 +952,6 @@ const dict = {
     addAnchoring: "+ アンカリングを追加",
     runSimulation: "シミュレーション実行",
     runSimulationSub: "CPU: make CPU → mc_sim_cpu • GPU: make → mc_sim",
-    gpuUnavailableWindows: "GPUモードはWindowsではまだ利用できません。CPU実行を使用してください。",
     runCPU: "CPU 実行",
     runGPU: "GPU 実行",
     electronOnlyFeature: "この機能は Electron アプリ内でのみ利用できます。",
@@ -1174,7 +1169,6 @@ const dict = {
     addAnchoring: "+ 添加锚定",
     runSimulation: "运行模拟",
     runSimulationSub: "CPU：make CPU → mc_sim_cpu • GPU：make → mc_sim",
-    gpuUnavailableWindows: "Windows 上暂不支持 GPU 模式，请使用 CPU 运行。",
     runCPU: "运行 CPU",
     runGPU: "运行 GPU",
     electronOnlyFeature: "此功能仅在 Electron 应用内可用。",

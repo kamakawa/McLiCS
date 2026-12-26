@@ -197,10 +197,6 @@ Em modo de desenvolvimento, cada execução recompila o backend automaticamente 
 gerar um instalável (`.AppImage`/`.deb`), veja os scripts `dist:linux` e `dist:dir` em
 `apps/desktop/main/package.json`.
 
-**No Windows** (só CPU), instale o [MSYS2](https://www.msys2.org/) com os pacotes `make`, `mingw-w64-x86_64-gcc` e
-`mingw-w64-x86_64-gsl`. O app usa `C:\msys64` ou a pasta indicada em `MSYS2_ROOT`, e o instalador é gerado com
-`npm run dist:win`.
-
 <br>
 
 ## 🌍 Internacionalização
@@ -220,9 +216,7 @@ idiomas acima, com detecção automática do idioma do sistema.
 - [x] Visualização 3D interativa do campo diretor
 - [x] Relatórios em PDF com análise automática
 - [x] Interface em 6 idiomas, modo claro/escuro
-- [x] Suporte a Windows em CPU
-- [ ] Modo GPU no Windows
-- [ ] Empacotamento para macOS
+- [ ] Empacotamento para Windows/macOS (hoje só Linux)
 
 <br>
 

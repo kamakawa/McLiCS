@@ -2,30 +2,22 @@
 # Copyright (C) 2026 The McLics authors (see AUTHORS)
 # SPDX-License-Identifier: GPL-3.0-or-later
 # ===========================================================================
-#  Makefile do núcleo McLics dentro do app McLiCS (Windows com MSYS2/MinGW, ou Linux)
-#    make            -> dist/<plataforma>/mc_sim      (CPU + GPU, precisa do nvcc; sem nvcc, faz o build de CPU)
-#    make CPU        -> dist/<plataforma>/mc_sim_cpu  (só CPU)
+#  Makefile do núcleo McLics dentro do app McLiCS (Linux)
+#    make            -> dist/linux-x64/mc_sim      (CPU + GPU, precisa do nvcc; sem nvcc, faz o build de CPU)
+#    make CPU        -> dist/linux-x64/mc_sim_cpu  (só CPU)
 #    make test       -> confere o mc_sim_cpu contra resultados conhecidos (tests/run_checks.py)
 #    make test-gpu   -> os mesmos testes com o mc_sim nos modos GPU
 #    make clean      -> apaga objetos e executáveis
 #    make clean-data -> apaga a saída de simulações feitas nesta pasta
 #  O app procura os executáveis por esses nomes e nessa pasta (apps/desktop/main/main.js).
 # ===========================================================================
-ifeq ($(OS),Windows_NT)
-    PLATFORM := win-x64
-    EXE      := .exe
-    PYTHON   ?= py -3
-else
-    PLATFORM := linux-x64
-    EXE      :=
-    PYTHON   ?= python3
-endif
+PYTHON ?= python3
 
-PROGRAM_GPU := mc_sim$(EXE)
-PROGRAM_CPU := mc_sim_cpu$(EXE)
+PROGRAM_GPU := mc_sim
+PROGRAM_CPU := mc_sim_cpu
 
-OUT_DIR   := dist/$(PLATFORM)
-BUILD_DIR := build/$(PLATFORM)
+OUT_DIR   := dist/linux-x64
+BUILD_DIR := build/linux-x64
 
 COMPILER := g++
 GPUCOMP  := nvcc
@@ -34,10 +26,7 @@ GPUFLAGS := -O3
 LIB      := -lm -lgsl -lgslcblas -lgomp
 USECUDA  := -D CUDA__="CUDA"
 
-ifeq ($(OS),Windows_NT)
-    # No Windows o nvcc exige MSVC, incompatível com objetos do g++: só build de CPU
-    .DEFAULT_GOAL := CPU
-else ifeq (,$(shell which nvcc 2>/dev/null))
+ifeq (,$(shell which nvcc 2>/dev/null))
     .DEFAULT_GOAL := CPU
 else
     .DEFAULT_GOAL := all

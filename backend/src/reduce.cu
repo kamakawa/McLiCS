@@ -28,8 +28,8 @@ __device__ void block_reduce_sum(T *g_idata, T *g_odata, int max, T *sdata) {
   if (tid == 0) g_odata[blockIdx.x] = sdata[0];
 }
 
-__global__ void reduce_sum(unsigned int *g_idata, unsigned int *g_odata, int max) {
-  extern __shared__ unsigned int sdata[];
+__global__ void reduce_sum(uint *g_idata, uint *g_odata, int max) {
+  extern __shared__ uint sdata[];
   block_reduce_sum(g_idata, g_odata, max, sdata);
 }
 __global__ void reduce_sum(float *g_idata, float *g_odata, int max) {
