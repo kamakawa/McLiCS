@@ -1,18 +1,20 @@
 import { useId, useRef, useState } from "react";
+import { fmtNumber as fmt } from "../utils/poData.js";
+import { axisTicks } from "../utils/ticks.js";
 
 /**
  * A labeled line chart with gridlines, tick labels, axis titles, an
  * optional uncertainty band (± value), and a hover crosshair/tooltip.
- * Shared by the Plots tab (po.dat) and the Summary tab so both read as the
- * same chart system instead of two different qualities of chart.
+ * Shared by the Plots tab (po.dat), the Summary tab and the Running screen so
+ * all read as the same chart system. `integerX` is for block numbers.
  */
-export default function BandChart({ title, xLabel, yLabel, series, accent }) {
+export default function BandChart({ title, subtitle, xLabel, yLabel, series, accent, integerX = false }) {
   const W = 980;
-  const H = 320;
-  const padL = 60;
+  const H = 380;
+  const padL = 96;
   const padR = 24;
   const padT = 24;
-  const padB = 40;
+  const padB = 62;
 
   const gradientId = useId();
   const wrapRef = useRef(null);
@@ -37,10 +39,8 @@ export default function BandChart({ title, xLabel, yLabel, series, accent }) {
   const sy = (y) =>
     H - padB - ((y - (ymin - yPad)) / (ymax - ymin + yPad * 2 || 1)) * (H - padT - padB);
 
-  const ticks = 5;
-
-  const xTicks = Array.from({ length: ticks }, (_, i) => xmin + (i / (ticks - 1)) * (xmax - xmin));
-  const yTicks = Array.from({ length: ticks }, (_, i) => ymin + (i / (ticks - 1)) * (ymax - ymin));
+  const xTicks = axisTicks(xmin, xmax, 7, integerX);
+  const yTicks = axisTicks(ymin - yPad, ymax + yPad, 6);
 
   const lineD = clean.map((p, i) => `${i === 0 ? "M" : "L"} ${sx(p.x)} ${sy(p.y)}`).join(" ");
 
@@ -90,7 +90,10 @@ export default function BandChart({ title, xLabel, yLabel, series, accent }) {
     <div style={s.bandCard}>
       {title ? (
         <div style={s.bandHeader}>
-          <div style={s.bandTitle}>{title}</div>
+          <div>
+            <div style={s.bandTitle}>{title}</div>
+            {subtitle ? <div style={s.bandSubtitle}>{subtitle}</div> : null}
+          </div>
         </div>
       ) : null}
 
@@ -113,28 +116,28 @@ export default function BandChart({ title, xLabel, yLabel, series, accent }) {
 
           {/* Ticks + labels */}
           {xTicks.map((x, i) => (
-            <text key={i} x={sx(x)} y={H - padB + 20} fontSize="11" fontWeight="700" textAnchor="middle" fill="var(--muted)">
+            <text key={i} x={sx(x)} y={H - padB + 24} fontSize="17" fontWeight="700" textAnchor="middle" fill="var(--muted)">
               {fmt(x)}
             </text>
           ))}
 
           {yTicks.map((y, i) => (
-            <text key={i} x={padL - 10} y={sy(y) + 4} fontSize="11" fontWeight="700" textAnchor="end" fill="var(--muted)">
+            <text key={i} x={padL - 10} y={sy(y) + 6} fontSize="17" fontWeight="700" textAnchor="end" fill="var(--muted)">
               {fmt(y)}
             </text>
           ))}
 
           {/* Axis labels */}
-          <text x={(W - padR + padL) / 2} y={H - 4} textAnchor="middle" fontSize="11" fontWeight="800" fill="var(--muted)">
+          <text x={(W - padR + padL) / 2} y={H - 8} textAnchor="middle" fontSize="17" fontWeight="800" fill="var(--muted)">
             {xLabel}
           </text>
 
           <text
-            x="14"
+            x="18"
             y={(H - padB + padT) / 2}
-            transform={`rotate(-90 14 ${(H - padB + padT) / 2})`}
+            transform={`rotate(-90 18 ${(H - padB + padT) / 2})`}
             textAnchor="middle"
-            fontSize="11"
+            fontSize="17"
             fontWeight="800"
             fill="var(--muted)"
           >
@@ -166,7 +169,14 @@ export default function BandChart({ title, xLabel, yLabel, series, accent }) {
 
           {/* End marker + value */}
           <circle cx={sx(lastPoint.x)} cy={sy(lastPoint.y)} r="5" fill={accent} stroke="var(--panel)" strokeWidth="2" />
-          <text x={sx(lastPoint.x) - 9} y={sy(lastPoint.y) - 10} fontSize="12" fontWeight="900" textAnchor="end" fill="var(--text-main)">
+          <text
+            x={sx(lastPoint.x) + (clean.length > 1 ? -9 : 9)}
+            y={sy(lastPoint.y) - 10}
+            fontSize="18"
+            fontWeight="900"
+            textAnchor={clean.length > 1 ? "end" : "start"}
+            fill="var(--text-main)"
+          >
             {fmt(lastPoint.y)}
           </text>
 
@@ -206,13 +216,6 @@ export default function BandChart({ title, xLabel, yLabel, series, accent }) {
   );
 }
 
-function fmt(v) {
-  if (!Number.isFinite(v)) return "NaN";
-  const a = Math.abs(v);
-  if (a >= 1000 || (a > 0 && a < 0.001)) return v.toExponential(2);
-  return v.toFixed(4);
-}
-
 const s = {
   bandCard: {
     border: "1px solid var(--border-soft)",
@@ -228,6 +231,8 @@ const s = {
     paddingBottom: 8,
   },
   bandTitle: { fontWeight: 950, letterSpacing: -0.2 },
+
+  bandSubtitle: { fontSize: 12, color: "var(--muted)", fontWeight: 700, marginTop: 2 },
 
   bandChartWrap: { position: "relative" },
 
@@ -256,9 +261,7 @@ const s = {
     fontSize: 10,
     fontWeight: 800,
     color: "var(--muted)",
-    textTransform: "uppercase",
-    letterSpacing: "0.04em",
-  },
+      },
 
   chartTooltipValue: {
     fontSize: 12,

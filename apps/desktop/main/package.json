@@ -62,20 +62,10 @@
         "from": "resources/backend/${os}-x64",
         "to": "backend/${os}-x64",
         "filter": ["**/*"]
-      },
-      {
-        "from": "resources/scripts",
-        "to": "scripts",
-        "filter": ["**/*"]
       }
     ],
 
     "asar": true,
-
-    "asarUnpack": [
-      "backend/**/*",
-      "scripts/**/*"
-    ],
 
     "linux": {
       "target": ["AppImage", "deb"],

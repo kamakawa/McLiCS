@@ -1,13 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useUi } from "../components/Shell.jsx";
+import BandChart from "../components/BandChart.jsx";
+import DirectorSlice from "../components/DirectorSlice.jsx";
+import { buildDirectorFieldTimeline } from "../utils/directorField.js";
+import { axisLabel, quantityLabel, xText } from "../utils/describe.js";
+import { sweepPoints } from "../utils/params.js";
+import { quantitySeries } from "../utils/poData.js";
+import { readSnapshot, readTable } from "../utils/runData.js";
 
 const api = window.mclics;
 
 export default function Running() {
   const nav = useNavigate();
   const loc = useLocation();
-  const { t, lang } = useUi();
+  const { t } = useUi();
 
   const { runId, runMeta, setupParams } = loc.state || {};
   const meta = runMeta || {};
@@ -18,14 +25,13 @@ export default function Running() {
   const [statusMsgIndex, setStatusMsgIndex] = useState(0);
   const [factIndex, setFactIndex] = useState(0);
 
-  const [previewFile, setPreviewFile] = useState("");
-  const [previewImage, setPreviewImage] = useState("");
-  const [previewError, setPreviewError] = useState("");
-  const [plane, setPlane] = useState("z");
+  const [table, setTable] = useState(null); // po.dat até agora
+  const [snapshot, setSnapshot] = useState({ path: "", parsed: null });
 
   const boxRef = useRef(null);
   const doneRef = useRef(false);
-  const startedAt = useMemo(() => Date.now(), []);
+  const [startedAt] = useState(() => Number(runId) || Date.now()); // o id é a hora do início
+  const total = useMemo(() => (setupParams ? sweepPoints(setupParams) : null), [setupParams]);
 
   const cancel = async () => {
     try {
@@ -152,19 +158,8 @@ export default function Running() {
     const failed = !msg?.canceled && (Number(msg?.code) !== 0 || msg?.error);
 
     if (failed) {
-      const failureText =
-        String(msg?.error || "").trim() ||
-        (lang?.startsWith("pt")
-          ? `O backend encerrou com código ${msg?.code}.`
-          : `The backend exited with code ${msg?.code}.`);
-
-      alert(
-        lang?.startsWith("pt")
-          ? `A simulação falhou.\n\n${failureText}`
-          : `The simulation failed.\n\n${failureText}`
-      );
-
-      nav("/setup", { state: { params: setupParams } });
+      const runError = String(msg?.error || "").trim() || `${t("exitCode")}: ${msg?.code}`;
+      nav("/setup", { state: { params: setupParams, runError } });
       return;
     }
 
@@ -176,6 +171,11 @@ export default function Running() {
 
   (async () => {
     try {
+      // O que saiu antes de esta tela abrir está no run.log, inclusive o cabeçalho que indica que o simulador começou.
+      const log = await api.readRunFile(meta.workdir, "run.log", 2_000_000);
+      const lines = String(log?.text || "").split(/\r?\n/).filter(Boolean);
+      if (lines.length) setLines(lines.slice(-3000));
+
       const status = await api.getSimStatus?.(runId);
       if (status?.finished) {
         handleDone(status);
@@ -189,70 +189,54 @@ export default function Running() {
     offLog?.();
     offDone?.();
   };
-}, [runId, nav, lang, setupParams]);
+}, [runId, meta.workdir, nav, t, setupParams]);
 
   useEffect(() => {
       if (!autoScroll || !boxRef.current) return;
       boxRef.current.scrollTop = boxRef.current.scrollHeight;
     }, [lines, autoScroll]);
 
-    useEffect(() => {
-    if (!api || !meta?.workdir) return;
-
+  // Lê o po.dat e o último snapshot enquanto a simulação anda.
+  const workdir = meta.workdir;
+  useEffect(() => {
+    if (!api || !workdir) return;
     let dead = false;
+    let busy = false;
+    let shown = "";
 
-    const refreshPreview = async () => {
+    const refresh = async () => {
+      if (busy) return;
+      busy = true;
       try {
-        const listRes = await api.listRunFiles(meta.workdir);
-        const latest = pickLatestDirectorField(listRes?.files || []);
-
-        if (!latest) return;
-
-        const res = await api.renderDirectorPreview({
-          workdir: meta.workdir,
-          relPath: latest,
-          lang,
-          plane
-        });
-
+        const [next, { files }] = await Promise.all([readTable(workdir), api.listRunFiles(workdir)]);
+        const latest = buildDirectorFieldTimeline(files, setupParams).at(-1);
         if (dead) return;
-
-        if (res?.ok && res?.imagePath) {
-          try {
-            const relativePath = res.imagePath.replace(meta.workdir, "").replace(/^[\\/]+/, "");
-
-            const imgRes = await api.readRunFile(
-              meta.workdir,
-              relativePath,
-              8_000_000
-            );
-
-            if (imgRes?.base64) {
-              setPreviewFile(latest);
-              setPreviewImage(`data:image/png;base64,${imgRes.base64}`);
-              setPreviewError("");
-            } else {
-              setPreviewError("Preview image could not be loaded.");
-            }
-          } catch (e) {
-            setPreviewError(String(e));
-          }
-        } else {
-          setPreviewError(res?.error || "Preview generation failed.");
+        setTable(next);
+        // A data entra na chave porque o arquivo pode ter sido lido antes de terminar de ser escrito.
+        const key = latest ? `${latest.path} ${latest.mtimeMs}` : "";
+        if (latest && key !== shown) {
+          const parsed = await readSnapshot(workdir, latest.path);
+          if (dead) return;
+          shown = key;
+          if (parsed.ok) setSnapshot({ path: latest.path, parsed });
         }
       } catch (e) {
-        if (!dead) setPreviewError(String(e));
+        console.error(e);
+      } finally {
+        busy = false;
       }
     };
 
-    refreshPreview();
-    const timer = setInterval(refreshPreview, 1800);
-
+    refresh();
+    const timer = setInterval(refresh, 1800);
     return () => {
       dead = true;
       clearInterval(timer);
     };
-  }, [meta?.workdir, lang, plane]);
+  }, [workdir, setupParams]);
+
+  const done = table?.rows.length || 0;
+  const eta = done && total > done ? (elapsedMs / done) * (total - done) : 0;
 
   const copyLogs = async () => {
     try {
@@ -276,10 +260,6 @@ export default function Running() {
       : status === "compiling"
       ? t("statusCompiling")
       : t("statusStarting");
-
-  const previewTitle = String(lang || "").toLowerCase().startsWith("pt")
-    ? "Visualização ao vivo"
-    : "Live preview";
 
   return (
     <div style={s.page}>
@@ -348,9 +328,43 @@ export default function Running() {
         </div>
       </div>
 
-      <div style={s.singleInfoWrap}>
-        <InfoCard label={t("runId")} value={displayRunId || "—"} mono highlight />
+      <div style={s.dynamicCard}>
+        <div style={s.progressTop}>
+          <div style={s.dynamicLabel}>{t("progressTitle")}</div>
+          <div style={s.consoleHint}>{displayRunId}</div>
+        </div>
+        <div style={s.dynamicMessage}>
+          {done ? t("runPoints", { done, total: total ?? "?" }) : t("progressWaiting")}
+          {done ? ` · ${t("progressNow", { x: xText(table, table.rows[done - 1][0]) })}` : ""}
+          {eta ? ` · ${t("progressEta", { time: fmtTime(eta) })}` : ""}
+        </div>
+        <div
+          style={s.progressTrack}
+          role="progressbar"
+          aria-label={t("progressTitle")}
+          aria-valuemin={0}
+          aria-valuemax={total || 1}
+          aria-valuenow={done}
+        >
+          <div style={{ ...s.progressBar, width: `${total ? Math.min(100, (done / total) * 100) : 0}%` }} />
+        </div>
       </div>
+
+      {done ? (
+        <div style={s.chartsGrid}>
+          {["S", "E"].map((id) => (
+            <BandChart
+              key={id}
+              title={quantityLabel(t, id)}
+              xLabel={axisLabel(t, table)}
+              yLabel={id}
+              accent={id === "S" ? "var(--red)" : "var(--chart-2)"}
+              series={quantitySeries(table, id)}
+              integerX={table.sweep === "block"}
+            />
+          ))}
+        </div>
+      ) : null}
 
       <div style={s.dualPanel}>
         <div style={s.consoleCard}>
@@ -397,75 +411,15 @@ export default function Running() {
         </div>
 
         <div style={s.previewCard}>
-          <div style={s.consoleHeader}>
-            <div>
-              <div style={s.consoleTitle}>{previewTitle}</div>
-              <div style={s.planeGroup}>
-                <div
-                  style={{
-                    ...s.planeIndicator,
-                    transform: `translateX(${["x", "y", "z"].indexOf(plane) * 32}px)`,
-                  }}
-                />
-                {["x", "y", "z"].map((p) => (
-                  <button
-                    key={p}
-                    className="mclics-plane-btn"
-                    onClick={() => setPlane(p)}
-                    style={{
-                      ...s.planeBtn,
-                      ...(plane === p ? s.planeBtnActiveText : null),
-                    }}
-                  >
-                    {p.toUpperCase()}
-                  </button>
-                ))}
-              </div>
-              <div style={s.consoleHint}>
-                {previewFile
-                  ? previewFile
-                  : String(lang || "").toLowerCase().startsWith("pt")
-                  ? "Aguardando director_field*.csv..."
-                  : "Waiting for director_field*.csv..."}
-              </div>
-            </div>
+          <div>
+            <div style={s.consoleTitle}>{t("livePreview")}</div>
+            <div style={s.consoleHint}>{snapshot.path || t("livePreviewWaiting")}</div>
           </div>
-
-          {previewImage ? (
-            <div key={previewImage} style={{ ...s.imagePreviewWrap, animation: "mclicsPreviewPulse 900ms ease-out" }}>
-              <img src={previewImage} alt="director preview" style={s.imagePreview} />
-            </div>
-          ) : (
-            <div style={s.previewEmpty}>
-              <div style={s.previewEmptyTitle}>
-                {String(lang || "").toLowerCase().startsWith("pt")
-                  ? "Nenhuma imagem disponível ainda"
-                  : "No image available yet"}
-              </div>
-              <div style={s.previewEmptySub}>
-                {previewError ||
-                  (String(lang || "").toLowerCase().startsWith("pt")
-                    ? "A pré-visualização será atualizada assim que um director_field*.csv for gerado."
-                    : "The preview will update as soon as a director_field*.csv file is generated.")}
-              </div>
-            </div>
-          )}
+          {snapshot.parsed ? (
+            <DirectorSlice parsed={snapshot.parsed} polar={setupParams?.potential === "pear"} height={420} />
+          ) : null}
         </div>
       </div>
-    </div>
-  );
-}
-
-function InfoCard({ label, value, mono, highlight = false }) {
-  return (
-    <div
-      style={{
-        ...s.infoCard,
-        ...(highlight ? s.infoCardHighlight : null),
-      }}
-    >
-      <div style={s.infoLabel}>{label}</div>
-      <div style={{ ...s.infoValue, ...(mono ? s.mono : null) }}>{value}</div>
     </div>
   );
 }
@@ -473,28 +427,6 @@ function InfoCard({ label, value, mono, highlight = false }) {
 function formatDisplayRunId(id) {
   if (!id) return "";
   return `McLiCS-${id}`;
-}
-
-function pickLatestDirectorField(files) {
-  const list = (files || []).filter((f) =>
-    /(^|\/)director_field.*\.csv$/i.test(typeof f === "string" ? f : f?.path)
-  );
-
-  if (!list.length) return "";
-
-  return list
-    .slice()
-    .sort((a, b) => {
-      const ma = typeof a === "string" ? 0 : Number(a?.mtimeMs || 0);
-      const mb = typeof b === "string" ? 0 : Number(b?.mtimeMs || 0);
-      return mb - ma;
-    })[0]?.path || "";
-}
-
-function directorFieldRank(name) {
-  const m = String(name).match(/director_field[_-]?(\d+)/i);
-  if (m) return Number(m[1]);
-  return String(name).localeCompare("");
 }
 
 function ensureRunningAnimations() {
@@ -541,12 +473,6 @@ function ensureRunningAnimations() {
       50% { box-shadow: 0 0 14px 2px rgba(0,200,255,0.35); }
     }
 
-    @keyframes mclicsPreviewPulse {
-      0% { box-shadow: 0 0 0 0 rgba(230,57,70,0); border-color: var(--line); }
-      30% { box-shadow: 0 0 26px 4px rgba(230,57,70,0.28); border-color: rgba(230,57,70,0.35); }
-      100% { box-shadow: 0 0 0 0 rgba(230,57,70,0); border-color: var(--line); }
-    }
-
     .mclics-btn-hover{
       transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease;
     }
@@ -555,13 +481,6 @@ function ensureRunningAnimations() {
       transform: translateY(-2px);
     }
 
-    .mclics-plane-btn{
-      transition: color 200ms ease, opacity 200ms ease;
-    }
-
-    .mclics-plane-btn:hover{
-      opacity: 0.75;
-    }
   `;
   document.head.appendChild(style);
 }
@@ -734,49 +653,6 @@ const s = {
     boxShadow: "none",
   },
 
-  planeGroup: {
-    position: "relative",
-    display: "inline-flex",
-    marginTop: 8,
-    padding: 4,
-    borderRadius: 12,
-    background: "var(--surface-2)",
-    border: "1px solid var(--line)",
-  },
-
-  planeIndicator: {
-    position: "absolute",
-    top: 4,
-    left: 4,
-    width: 32,
-    height: "calc(100% - 8px)",
-    borderRadius: 8,
-    background: "linear-gradient(165deg, rgba(235,68,80,1), rgba(190,30,44,1))",
-    boxShadow: "0 8px 18px rgba(230,57,70,0.28)",
-    transition: "transform 260ms cubic-bezier(0.22, 1, 0.36, 1)",
-    zIndex: 0,
-  },
-
-  planeBtn: {
-    position: "relative",
-    zIndex: 1,
-    width: 32,
-    height: 26,
-    display: "grid",
-    placeItems: "center",
-    border: "none",
-    background: "transparent",
-    color: "var(--text-main)",
-    cursor: "pointer",
-    fontWeight: 800,
-    fontSize: 12,
-    borderRadius: 8,
-  },
-
-  planeBtnActiveText: {
-    color: "#ffffff",
-  },
-
   dynamicGrid: {
     display: "grid",
     gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
@@ -822,46 +698,10 @@ const s = {
     animation: "mclicsFadeSlide 320ms ease",
   },
 
-  singleInfoWrap: {
-    display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr)",
-  },
-
-  infoCard: {
-    padding: 16,
-    borderRadius: 20,
-    border: "1px solid var(--border-soft)",
-    background: "var(--panel)",
-    backdropFilter: "blur(var(--glass-blur))",
-    WebkitBackdropFilter: "blur(var(--glass-blur))",
-    boxShadow: "var(--shadow-soft)",
-    display: "grid",
-    gap: 8,
-  },
-
-  infoCardHighlight: {
-    background: "linear-gradient(180deg, rgba(230,57,70,0.10), var(--panel))",
-    border: "1px solid rgba(230,57,70,0.20)",
-  },
-
-  infoLabel: {
-    fontSize: 12,
-    fontWeight: 900,
-    textTransform: "uppercase",
-    letterSpacing: "0.08em",
-    color: "var(--muted)",
-  },
-
-  infoValue: {
-    fontSize: 16,
-    fontWeight: 850,
-    color: "var(--text)",
-    wordBreak: "break-word",
-  },
-
-  mono: {
-    fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-  },
+  progressTop: { display: "flex", justifyContent: "space-between", gap: 10 },
+  progressTrack: { height: 8, borderRadius: 999, background: "var(--panel-2)", overflow: "hidden" },
+  progressBar: { height: "100%", borderRadius: 999, background: "var(--red)", transition: "width 400ms ease" },
+  chartsGrid: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(420px, 1fr))", gap: 14 },
 
   dualPanel: {
     display: "grid",
@@ -994,42 +834,4 @@ const s = {
     whiteSpace: "pre-wrap",
   },
 
-  imagePreviewWrap: {
-    border: "1px solid var(--line)",
-    borderRadius: 18,
-    overflow: "hidden",
-    background: "var(--panel-2)",
-    padding: 10,
-  },
-
-imagePreview: {
-  display: "block",
-  width: "100%",
-  height: "auto",
-  borderRadius: 12,
-},
-
-previewEmpty: {
-  minHeight: 280,
-  border: "1px dashed var(--line)",
-  borderRadius: 18,
-  display: "grid",
-  placeItems: "center",
-  textAlign: "center",
-  padding: 18,
-  background: "var(--panel-2)",
-},
-
-previewEmptyTitle: {
-  fontWeight: 950,
-  color: "var(--text)",
-},
-
-previewEmptySub: {
-  marginTop: 6,
-  color: "var(--muted)",
-  fontWeight: 700,
-  maxWidth: 420,
-  lineHeight: 1.55,
-},
 };

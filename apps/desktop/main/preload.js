@@ -24,9 +24,15 @@ contextBridge.exposeInMainWorld("mclics", {
   readRunFile: (workdir, relPath, maxBytes) =>
     ipcRenderer.invoke("read-run-file", { workdir, relPath, maxBytes }),
 
-  // director preview
-  renderDirectorPreview: (args) =>
-    ipcRenderer.invoke("render-director-preview", args),
+  // previous runs
+  listRuns: () => ipcRenderer.invoke("list-runs"),
+  readRunParams: (workdir) => ipcRenderer.invoke("read-run-params", { workdir }),
+
+  // geometry and initial condition files
+  pickCsvFile: () => ipcRenderer.invoke("pick-csv-file"),
+  inspectCsv: (filePath) => ipcRenderer.invoke("inspect-csv", { filePath }),
+  writeGeometryFile: (name, text) =>
+    ipcRenderer.invoke("write-geometry-file", { name, text }),
 
   // report
   exportReportPDF: (payload) =>

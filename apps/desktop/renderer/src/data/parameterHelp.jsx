@@ -34,7 +34,7 @@ export function ParamHelp({ paramKey }) {
         <div style={s.popover}>
           <div style={s.popTitle}>{paramKey}</div>
           <div style={s.popShort}>{info.short}</div>
-          <div style={s.popLong}>{info.long}</div>
+          {info.long ? <div style={s.popLong}>{info.long}</div> : null}
           {Array.isArray(info.options) && info.options.length ? (
             <div style={s.popOptions}>
               <b>{ui.optionsLabel}:</b> {info.options.join(", ")}
@@ -100,8 +100,12 @@ export function ParameterHelpPanel() {
                     <div style={s.helpLabel}>{ui.shortLabel}</div>
                     <div style={s.helpText}>{item.short}</div>
 
-                    <div style={{ ...s.helpLabel, marginTop: 8 }}>{ui.longLabel}</div>
-                    <div style={s.helpText}>{item.long}</div>
+                    {item.long ? (
+                      <>
+                        <div style={{ ...s.helpLabel, marginTop: 8 }}>{ui.longLabel}</div>
+                        <div style={s.helpText}>{item.long}</div>
+                      </>
+                    ) : null}
 
                     {Array.isArray(item.options) && item.options.length ? (
                       <>
