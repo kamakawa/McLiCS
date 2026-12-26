@@ -1,3 +1,6 @@
+// McLics - Monte Carlo Liquid Crystal Simulator
+// Copyright (C) 2026 The McLics authors (see AUTHORS)
+// SPDX-License-Identifier: GPL-3.0-or-later
 __device__ int d_tolower(int ch){
   if ( ch > 64 && ch < 91 )
     return ch+32;

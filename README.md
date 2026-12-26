@@ -56,6 +56,19 @@ em algo que se pode literalmente girar na tela e entender.
 
 <br>
 
+## ⚙️ Núcleo científico
+
+A pasta `backend/` traz o **McLics 0.1** (GPL-3.0 ou posterior; veja `backend/LICENSE` e `backend/AUTHORS`), com a
+referência completa dos parâmetros em [backend/README.md](backend/README.md). O que muda para quem usava a versão anterior:
+
+- `nk` não existe mais, e as ancoragens `strong` e `strong_ghrl` deram lugar a `rp`, que tem a mesma energia. Arquivos
+  antigos continuam abrindo: o app faz a conversão.
+- O campo elétrico usa `Ei`, `Ef` e `dE`.
+- Direções periódicas precisam de um número **par** de sítios.
+- Parâmetros inválidos interrompem a execução com uma mensagem que diz o que corrigir.
+
+<br>
+
 ## 🧬 Sobre a física
 
 O McLiCS trabalha com um modelo de rede (*lattice model*) onde cada sítio guarda um **diretor**
@@ -161,6 +174,7 @@ cd McLiCS
 cd backend
 make          # build de GPU (cai para CPU se não houver nvcc)
 make CPU      # build explícito de CPU
+make test     # opcional: confere o simulador contra resultados conhecidos (usa Python)
 cd ..
 
 # 3. Instalar e rodar a interface (renderer)
@@ -177,6 +191,10 @@ npm start
 Em modo de desenvolvimento, cada execução recompila o backend automaticamente antes de rodar. Para
 gerar um instalável (`.AppImage`/`.deb`), veja os scripts `dist:linux` e `dist:dir` em
 `apps/desktop/main/package.json`.
+
+**No Windows** (só CPU), instale o [MSYS2](https://www.msys2.org/) com os pacotes `make`, `mingw-w64-x86_64-gcc` e
+`mingw-w64-x86_64-gsl`. O app usa `C:\msys64` ou a pasta indicada em `MSYS2_ROOT`, e o instalador é gerado com
+`npm run dist:win`.
 
 <br>
 
@@ -197,7 +215,9 @@ idiomas acima, com detecção automática do idioma do sistema.
 - [x] Visualização 3D interativa do campo diretor
 - [x] Relatórios em PDF com análise automática
 - [x] Interface em 6 idiomas, modo claro/escuro
-- [ ] Empacotamento para Windows/macOS (hoje só Linux)
+- [x] Suporte a Windows em CPU
+- [ ] Modo GPU no Windows
+- [ ] Empacotamento para macOS
 
 <br>
 

@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, shell, dialog } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const { spawn, spawnSync } = require("child_process");
+const { parseParamText, prepareParamText } = require("./backendParams");
 
 let mainWindow = null;
 let running = null;
@@ -68,12 +69,23 @@ function projectRoot() {
   return path.resolve(__dirname, "..", "..", "..");
 }
 
-function devBackendDir() {
+const IS_WINDOWS = process.platform === "win32";
+
+// Mesmo nome de pasta que o Makefile usa em OUT_DIR (dist/$(PLATFORM))
+function backendPlatform() {
+  return IS_WINDOWS ? "win-x64" : "linux-x64";
+}
+
+function backendSourceDir() {
   return path.join(projectRoot(), "backend");
 }
 
+function devBackendDir() {
+  return path.join(backendSourceDir(), "dist", backendPlatform());
+}
+
 function packagedBackendDir() {
-  return path.join(process.resourcesPath, "backend", "linux-x64");
+  return path.join(process.resourcesPath, "backend", backendPlatform());
 }
 
 function backendDir() {
@@ -81,7 +93,34 @@ function backendDir() {
 }
 
 function backendBinaryName(mode) {
-  return mode === "cpu" ? "mc_sim_cpu" : "mc_sim";
+  const name = mode === "cpu" ? "mc_sim_cpu" : "mc_sim";
+  return IS_WINDOWS ? `${name}.exe` : name;
+}
+
+// No Windows o backend é compilado com o make/g++ do MSYS2 (MinGW64)
+function msys2Root() {
+  return process.env.MSYS2_ROOT || "C:\\msys64";
+}
+
+function makeCommand() {
+  if (!IS_WINDOWS) {
+    return { cmd: "make", env: process.env };
+  }
+
+  const root = msys2Root();
+  const cmd = path.join(root, "usr", "bin", "make.exe");
+  const toolPath = [path.join(root, "mingw64", "bin"), path.join(root, "usr", "bin")];
+
+  return {
+    cmd,
+    env: {
+      ...process.env,
+      PATH: [...toolPath, process.env.PATH || ""].join(path.delimiter),
+    },
+    missing: !fs.existsSync(cmd)
+      ? `MSYS2 não encontrado em ${root}. Instale o MSYS2 (com mingw-w64-x86_64-gcc, mingw-w64-x86_64-gsl e make) ou defina MSYS2_ROOT.`
+      : "",
+  };
 }
 
 function runsBaseDir() {
@@ -107,7 +146,8 @@ function safeInsideReal(parent, child) {
 }
 
 function pythonExec() {
-  return process.env.PYTHON || "python3";
+  // No Windows o executável "python3" geralmente não existe; o launcher "py" sim
+  return process.env.PYTHON || (IS_WINDOWS ? "py" : "python3");
 }
 
 function previewCacheDir(workdir) {
@@ -191,7 +231,7 @@ ipcMain.handle("open-recent-project", async (_e, { filePath }) => {
     }
 
     const text = fs.readFileSync(filePath, "utf8");
-    const params = parseParamText(text);
+    const params = parseParamText(text, path.dirname(filePath));
     const recents = touchRecent(filePath);
 
     return {
@@ -209,91 +249,6 @@ ipcMain.handle("open-recent-project", async (_e, { filePath }) => {
     };
   }
 });
-/* ================= PARAM FILE PARSER ================= */
-
-function defaultParams() {
-  return {
-    Nx: "20",
-    Ny: "20",
-    Nz: "10",
-    MCS: "1000",
-    MCT: "20000",
-    potential: "ghrl",
-    Ti: "0.3",
-    Tf: "0.1",
-    dT: "-0.05",
-    p0: "0",
-    fn: "2",
-    nk: "1",
-    k11: "1",
-    k22: "1.0",
-    k33: "1",
-    ic: "random",
-    evol: "thermal",
-    geometry: "slab",
-    boundary_file: "",
-    xbound: "periodic",
-    ybound: "periodic",
-    zbound: "periodic",
-    anchoring: [],
-  };
-}
-
-function parseParamText(text) {
-  const params = defaultParams();
-  const lines = String(text || "").replace(/\r/g, "").split("\n");
-
-  const anchoringMap = new Map();
-
-  for (const raw of lines) {
-    const line = raw.trim();
-    if (!line || line.startsWith("#")) continue;
-
-    const parts = line.split(/\s+/);
-    const key = parts[0];
-
-    if (!key) continue;
-
-    // Anchoring format:
-    // anchoring_type 0 homeotropic
-    // W 0 1
-    // phi_s 0 0
-    // theta_s 0 90
-    if (key === "anchoring_type" && parts.length >= 3) {
-      const idx = Number(parts[1]);
-      const type = parts.slice(2).join(" ");
-      if (!Number.isNaN(idx)) {
-        const cur = anchoringMap.get(idx) || { id: idx, type: "", W: "", phi_s: "", theta_s: "" };
-        cur.type = type;
-        anchoringMap.set(idx, cur);
-      }
-      continue;
-    }
-
-    if ((key === "W" || key === "phi_s" || key === "theta_s") && parts.length >= 3) {
-      const idx = Number(parts[1]);
-      const val = parts.slice(2).join(" ");
-      if (!Number.isNaN(idx)) {
-        const cur = anchoringMap.get(idx) || { id: idx, type: "", W: "", phi_s: "", theta_s: "" };
-        cur[key] = val;
-        anchoringMap.set(idx, cur);
-      }
-      continue;
-    }
-
-    const value = parts.slice(1).join(" ");
-    if (value === "") continue;
-
-    if (key in params) {
-      params[key] = value;
-    }
-  }
-
-  params.anchoring = Array.from(anchoringMap.values()).sort((a, b) => a.id - b.id);
-  params.nk = "1";
-  return params;
-}
-
 /* ================= PARAM FILE DIALOGS ================= */
 
 ipcMain.handle("open-param-file", async () => {
@@ -312,7 +267,7 @@ ipcMain.handle("open-param-file", async () => {
 
   const filePath = result.filePaths[0];
   const text = fs.readFileSync(filePath, "utf8");
-  const params = parseParamText(text);
+  const params = parseParamText(text, path.dirname(filePath));
   const recents = touchRecent(filePath);
 
   return {
@@ -407,7 +362,10 @@ ipcMain.handle("read-run-file", async (_e, { workdir, relPath, maxBytes = 2_000_
     );
   }
 
-  const abs = path.resolve(workdir, relPath);
+  // A UI pode mandar caminhos com "/" ou "\" no início (ex.: "\.mclics_previews\x.png"
+  // no Windows); sem isso o path.resolve trataria o valor como raiz do disco.
+  const cleanRel = String(relPath).replace(/^[\\/]+/, "");
+  const abs = path.resolve(workdir, cleanRel);
 
   if (!safeInsideReal(workdir, abs)) {
     throw new Error(`Invalid file path.\nworkdir=${workdir}\nabs=${abs}`);
@@ -569,7 +527,6 @@ ipcMain.handle("run-sim", async (_event, { mode, paramText }) => {
   ensureDir(workdir);
 
   const paramPath = path.join(workdir, "param.txt");
-  fs.writeFileSync(paramPath, String(paramText || ""), "utf8");
 
   const backend = backendDir();
   const exePath = path.join(backend, backendBinaryName(mode));
@@ -593,14 +550,34 @@ ipcMain.handle("run-sim", async (_event, { mode, paramText }) => {
   };
 
   try {
+    if (IS_WINDOWS && mode !== "cpu") {
+      const msg = "O modo GPU ainda não é suportado no Windows. Use o modo CPU.";
+      finishRun({ code: -1, error: msg, stage: "platform" });
+      throw new Error(msg);
+    }
+
+    try {
+      fs.writeFileSync(paramPath, prepareParamText(paramText, { mode, workdir }), "utf8");
+    } catch (e) {
+      finishRun({ code: -1, error: e.message, stage: "params" });
+      throw e;
+    }
+
     if (!app.isPackaged) {
       console.log("===== COMPILING BACKEND (DEV MODE) =====");
       console.log("Mode:", mode);
       console.log("Backend:", backend);
 
+      const make = makeCommand();
+      if (make.missing) {
+        finishRun({ code: -1, error: make.missing, stage: "compile" });
+        throw new Error(make.missing);
+      }
+
       const makeArgs = mode === "cpu" ? ["CPU"] : [];
-      const compile = spawnSync("make", makeArgs, {
-        cwd: backend,
+      const compile = spawnSync(make.cmd, makeArgs, {
+        cwd: backendSourceDir(),
+        env: make.env,
         encoding: "utf8",
       });
 
@@ -655,10 +632,17 @@ ipcMain.handle("run-sim", async (_event, { mode, paramText }) => {
       mode,
       canceled: false,
       lastError: "",
+      lastOutput: "",
     };
 
     child.stdout.on("data", (d) => {
-      send("sim-log", { id, type: "stdout", data: d.toString() });
+      const text = d.toString();
+
+      if (running?.id === id) {
+        running.lastOutput = `${running.lastOutput || ""}${text}`.slice(-1200);
+      }
+
+      send("sim-log", { id, type: "stdout", data: text });
     });
 
     child.stderr.on("data", (d) => {
@@ -673,7 +657,8 @@ ipcMain.handle("run-sim", async (_event, { mode, paramText }) => {
 
     child.on("close", (code, signal) => {
       const wasCanceled = !!running?.canceled;
-      const stderrTail = (running?.lastError || "").trim();
+      // Alguns erros de ancoragem saem no stdout do simulador
+      const errorText = (running?.lastError || "").trim() || (running?.lastOutput || "").trim();
 
       finishRun({
         code,
@@ -682,7 +667,7 @@ ipcMain.handle("run-sim", async (_event, { mode, paramText }) => {
         error:
           Number(code) === 0 || wasCanceled
             ? ""
-            : stderrTail || `Backend exited with code ${code}.`,
+            : errorText || `Backend exited with code ${code}.`,
       });
     });
 

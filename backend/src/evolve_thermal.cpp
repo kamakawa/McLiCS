@@ -1,33 +1,40 @@
+// McLics - Monte Carlo Liquid Crystal Simulator
+// Copyright (C) 2026 The McLics authors (see AUTHORS)
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include <gsl/gsl_rng.h>
 #include <math.h>
+#include <strings.h>
 #include <omp.h>
 
 #include <iostream>
 
+#include "../include/sweep.h"
 #include "../include/define.h"
 #include "../include/evolve.h"
 #include "../include/geometry.h"
 #include "../include/io.h"
-#include "../include/monte_carlo.h"
 #include "../include/parameter_order.h"
 #include "../include/parameters.h"
 #include "../include/potential.h"
 
 thermalEvolveN::thermalEvolveN(float *ni, int *ppt, Parameters *params)
-    : Nx(params->Nx), Ny(params->Ny), Nz(params->Nz), EvolveN(ni, ppt, params) {
-  this->ni = ni;
-  this->pt = ppt;
-  this->params = params;
-  printf("Initializing thermal loop:\n");
-  printf("Ti= %g\n", params->Ti);
-  printf("Tf= %g\n", params->Tf);
-  printf("dT= %g\n\n", params->dT);
+    : EvolveN(ni, ppt, params) {
+  printf("  Thermal evolution\n");
+  print_field("Ti:", params->Ti);
+  print_field("Tf:", params->Tf);
+  print_field("dT:", params->dT);
+  printf("\n");
 };
 
+// Temperature sweep T = Ti, Ti + dT, ..., Tf (include/sweep.h). At each T: MCT sweeps of thermalization, then MCS
+// sweeps with one measurement each; writes one po.dat line (averages and variances over the MCS samples) and the
+// snapshot director_field_<int(100 T)>.csv (finer steps: see sweep.h). The final state of each T starts the next.
 int thermalEvolveN::run() {
-  float S1, S2, sTemp;
-  float tempE, E2, E;
-  float vec_nt[3];
+  double S1, S2;
+  float sTemp;
+  float tempE;
+  double E2, E;
+  ExtraObservables extra(params);
   float vec_n[3];
   float mat_n[9];
   float ang_var = 0.5;
@@ -36,27 +43,31 @@ int thermalEvolveN::run() {
   int num_threads = omp_get_max_threads();
   gsl_rng **rng = (gsl_rng **)calloc(num_threads, sizeof(gsl_rng *));
   gsl_rng_env_setup();
+  // One generator per OpenMP thread. Which thread updates which site depends on the number of threads, so CPU
+  // trajectories (not their averages) change with OMP_NUM_THREADS; for identical runs, fix OMP_NUM_THREADS.
   for (int i = 0; i < num_threads; i++) {
     rng[i] = gsl_rng_alloc(gsl_rng_ranlxs0);
-    gsl_rng_set(rng[i], i);
+    gsl_rng_set(rng[i], params->seed * 104729 + i);
   }
 
   sprintf(fname, "po.dat");
-  int sign = -params->dT / fabs(params->dT);
   FILE *po_file = fopen(fname, "a");
-  fprintf(po_file, "T S varS E varE\n");
+  fprintf(po_file, "T S varS E varE");
+  extra.write_header(po_file);
   fflush(po_file);
-  printf("Starting thermal variation, for nematic molecules, from %g to %g with step os size %g\n",
-         params->Ti, params->Tf, params->dT);
-  printf("MCT=%d MCS=%d and %d threads\n",
-         params->MCT, params->MCS, num_threads);
+  print_field("Threads:", num_threads);
+  printf("\n");
   fflush(stdout);
-  fflush(stdout);
-  for (params->T = params->Ti; (int)1e6 * sign * (params->T - params->Tf) >= 0; params->T += params->dT) {
+  const int snapS = snapshot_scale(params->dT);
+  if (snapS != 100) printf("  Snapshot names: director_field_<int(%d T)>.csv (|dT| < 0.01)\n", snapS);
+  const int nT = sweep_points(params->Ti, params->Tf, params->dT);
+  for (int it = 0; it < nT; it++) {
+    params->T = sweep_value(params->Ti, params->Tf, params->dT, it, nT);
     for (int step = 0; step < params->MCT; step++) {
       Monte_Carlo_Step(ang_var, rng);
     }
     S1 = 0;
+    extra.reset();
     S2 = 0;
     E = 0;
     E2 = 0;
@@ -65,18 +76,20 @@ int thermalEvolveN::run() {
       tempE = energy_calculator();
       E2 += tempE * tempE;
       E += tempE;
-      Matrice_constructor(ni, mat_n, pt, *params);
+      Q_tensor(ni, mat_n, pt, *params);
       sTemp = Eigen_value_evaluation(mat_n, vec_n);
       S1 += sTemp;
       S2 += sTemp * sTemp;
+      extra.accumulate(ni, pt, vec_n);
     }
     E /= params->MCS;
     E2 /= params->MCS;
     S1 /= params->MCS;
     S2 /= params->MCS;
-    sprintf(fname, "director_field_%d.csv", (int)(100 * (params->T + 1e-7)));
+    sprintf(fname, "director_field_%ld.csv", snapshot_index(params->T, snapS));
     print_n(fname, ni, *params, pt);
-    fprintf(po_file, "%g %g %g %g %g\n", params->T, S1, S2 - S1 * S1, E, (E2 - E * E));
+    fprintf(po_file, "%g %g %g %g %g", params->T, S1, S2 - S1 * S1, E, (E2 - E * E));
+    extra.write_values(po_file, params->MCS);
     fflush(po_file);
   }
 

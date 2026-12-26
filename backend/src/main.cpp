@@ -1,146 +1,125 @@
+// McLics - Monte Carlo Liquid Crystal Simulator
+// Copyright (C) 2026 The McLics authors (see AUTHORS)
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// This program is free software: you can redistribute it and/or modify it under the terms of the GNU General
+// Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+// option) any later version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the
+// implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+// more details.
+//
+// You should have received a copy of the GNU General Public License along with this program (file LICENSE). If
+// not, see <https://www.gnu.org/licenses/>.
+#include <dirent.h>
 #include <gsl/gsl_eigen.h>
 #include <gsl/gsl_randist.h>
 #include <gsl/gsl_rng.h>
 #include <math.h>
 #include <string.h>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <dirent.h>
-#include <string>
 
 #include <iostream>
 
 #include "../include/define.h"
 #include "../include/evolve.h"
 #include "../include/io.h"
-#include "../include/monte_carlo.h"
 #include "../include/parameter_order.h"
 #include "../include/parameters.h"
 #include "../include/potential.h"
 #include "../include/simulator.h"
+
+// McLics: Monte Carlo simulation of nematic and polar liquid crystals on a cubic lattice (CPU with OpenMP, or GPU
+// with CUDA). Usage: mclics input_file. Outputs in the working directory: po.dat (order parameters and energy at
+// each temperature, field or block), ic.csv (initial condition) and director_field_*.csv (snapshots).
+
 #define MCLICS_VERSION "0.1"
 
-// Remove arquivos de saida de simulacoes anteriores para evitar mistura de dados
-void cleanPreviousOutput() {
-    printf("Limpando arquivos de simulacoes anteriores...\n");
+// ─── Helpers ────────────────────────────────────────────────────────────────
 
-    // Remove arquivos especificos fixos
-    const char* specificFiles[] = {"ic.csv", "po.dat", nullptr};
-    for (int i = 0; specificFiles[i] != nullptr; i++) {
-        remove(specificFiles[i]);
-    }
-
-    // Remove arquivos dinamicos "director_field_*.csv"
-    DIR *dir = opendir(".");
-    if (dir != nullptr) {
-        struct dirent *entry;
-        while ((entry = readdir(dir)) != nullptr) {
-            const std::string filename = entry->d_name;
-
-            // Verifica padrao do nome do arquivo
-            if (filename.rfind("director_field_", 0) == 0 &&
-                filename.size() >= 4 &&
-                filename.substr(filename.size() - 4) == ".csv") {
-
-                remove(entry->d_name);
-            }
-        }
-        closedir(dir);
-    }
-
-    printf("Limpeza concluida!\n\n");
+static void print_banner() {
+  print_header("McLics - Monte Carlo Liquid Crystal Simulator (v" MCLICS_VERSION ")", 60, "=");
+  printf("  Copyright (C) 2026 The McLics authors. Free software under the GNU GPL v3\n"
+         "  or later, WITHOUT ANY WARRANTY; see the file LICENSE.\n\n");
 }
 
-// Gera um resumo estatistico baseado no arquivo po.dat
-void printSimulationSummary(Parameters *params) {
-    printf("\n=== RELATORIO FINAL DA SIMULACAO ===\n");
+// ─── cleanPreviousOutput ────────────────────────────────────────────────────
+// Removes leftover output files (ic.csv, po.dat, director_field_*.csv) from a
+// previous run so results never get appended to old data. It is called only after
+// the whole setup, so an initial-condition file that is a snapshot of the previous
+// run has already been read when it is deleted.
 
-    FILE *poFile = fopen("po.dat", "r");
-    if (poFile) {
-        double sumS = 0.0, sumE = 0.0;
-        double maxS = -1e9, minS = 1e9;
-        double maxE = -1e9, minE = 1e9;
-        int count = 0;
-        char line[256];
+static bool has_suffix(const char *name, const char *suffix) {
+  size_t nameLen = strlen(name);
+  size_t sufLen = strlen(suffix);
+  if (sufLen > nameLen) return false;
+  return strcmp(name + (nameLen - sufLen), suffix) == 0;
+}
 
-        // Pular cabecalho
-        if (fgets(line, sizeof(line), poFile) == nullptr) {
-            fclose(poFile);
-            printf("Arquivo po.dat vazio ou erro na leitura\n");
-            return;
-        }
+static bool has_prefix(const char *name, const char *prefix) {
+  return strncmp(name, prefix, strlen(prefix)) == 0;
+}
 
-        // Ler dados linha a linha
-        double T, S, varS, E, varE;
-        while (fgets(line, sizeof(line), poFile) != nullptr) {
-            if (sscanf(line, "%lf %lf %lf %lf %lf", &T, &S, &varS, &E, &varE) == 5) {
-                sumS += S;
-                sumE += E;
-
-                if (S > maxS) maxS = S;
-                if (S < minS) minS = S;
-                if (E > maxE) maxE = E;
-                if (E < minE) minE = E;
-
-                count++;
-            }
-        }
-        fclose(poFile);
-
-        if (count > 0) {
-            printf("Parametro de Ordem (S):\n");
-            printf("  Media:  %.4f\n", sumS / count);
-            printf("  Maximo: %.4f\n", maxS);
-            printf("  Minimo: %.4f\n", minS);
-
-            printf("\nEnergia (E):\n");
-            printf("  Media:  %.4f\n", sumE / count);
-            printf("  Maxima: %.4f\n", maxE);
-            printf("  Minima: %.4f\n", minE);
-
-            printf("\nEstatisticas:\n");
-            printf("  Numero de passos salvos: %d\n", count);
-        } else {
-            printf("Nenhum dado valido encontrado em po.dat\n");
-        }
-    } else {
-        printf("Arquivo po.dat nao encontrado\n");
+static void cleanPreviousOutput() {
+  printf("  Removing output files from previous run... ");
+  fflush(stdout);
+  int removed = 0;
+  DIR *dir = opendir(".");
+  if (dir) {
+    struct dirent *entry;
+    while ((entry = readdir(dir)) != NULL) {
+      const char *name = entry->d_name;
+      if (strcmp(name, "ic.csv") == 0 || strcmp(name, "po.dat") == 0 ||
+          (has_prefix(name, "director_field_") && has_suffix(name, ".csv"))) {
+        remove(name);
+        removed++;
+      }
     }
-
-    printf("\nConfiguracao do Sistema:\n");
-    printf("  Dimensoes: %dx%dx%d\n", params->Nx, params->Ny, params->Nz);
-    printf("  Potencial: %s\n", params->potential);
-    printf("  Geometria: %s\n", params->geometry);
-    printf("  Condicoes de contorno: %s / %s / %s\n",
-           params->XBoundtype, params->YBoundtype, params->ZBoundtype);
-
-    printf("====================================\n\n");
+    closedir(dir);
+  }
+  printf("%d file(s) removed.\n\n", removed);
 }
 
 int main(int argc, char **argv) {
-  printf("### Starting McLiCS version: %s ###\n\n",MCLICS_VERSION);
+  print_banner();
 
-  if (argc < 2) {
-        printf("Erro: Arquivo de entrada nao especificado.\n");
-        printf("Uso: %s <arquivo_de_parametros>\n", argv[0]);
-        return 1;
+  Parameters params = read_input_file(argc > 1 ? argv[1] : NULL);
+  // Polar models need n -> -n moves: small rotations cannot cross the nematic barrier.
+  params.flipMove = (strcasecmp(params.potential, "pear") == 0 || params.elecP != 0) ? 1 : 0;
+  if (params.MCQ < 0) params.MCQ = params.MCT;  // quench: by default, thermalize at Tf as long as at Ti
+  if (params.radial[0] == '\0')
+    strcpy(params.radial, strcasecmp(params.geometry, "sphere") == 0 ? "sphere" : "none");
+  if (strcasecmp(params.radial, "sphere") && strcasecmp(params.radial, "cylinder") &&
+      strcasecmp(params.radial, "both") && strcasecmp(params.radial, "none")) {
+    fprintf(stderr, "  [ERROR] radial must be sphere, cylinder, both or none (got '%s')\n", params.radial);
+    exit(1);
   }
-
-  cleanPreviousOutput();
-
-  Parameters params = read_input_file(argv[1]);
+  if (params.elecA != 0 || params.elecP != 0) {
+    float norm = sqrtf(params.elecX * params.elecX + params.elecY * params.elecY + params.elecZ * params.elecZ);
+    if (norm == 0) {
+      fprintf(stderr, "  [ERROR] elecA or elecP is set but the field direction (elecX, elecY, elecZ) is zero\n");
+      exit(1);
+    }
+    params.elecX /= norm;
+    params.elecY /= norm;
+    params.elecZ /= norm;
+  }
+  validate_parameters(params);
   print_parameters(params);
+
   char fname[1000];
   simulator *sim = new simulator(&params);
-  sim->Setup_simmulation(params);
+  sim->Setup_simulation(params);
+
+  // Old outputs are removed only now, after the whole setup succeeded, so an input error never deletes results.
+  cleanPreviousOutput();
 
   sprintf(fname, "ic.csv");
   sim->print_n(fname, &params);
   sim->evolve->run();
 
-  printSimulationSummary(&params);
+  print_header("SIMULATION COMPLETE", 60, "=");
+  printf("\n");
 
-  delete sim;
   return 0;
 }

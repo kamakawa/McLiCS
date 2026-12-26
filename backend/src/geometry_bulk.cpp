@@ -1,3 +1,7 @@
+// McLics - Monte Carlo Liquid Crystal Simulator
+// Copyright (C) 2026 The McLics authors (see AUTHORS)
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Bulk geometry: every site is bulk; boundaries from the input (xbound, ybound, zbound).
 #include <gsl/gsl_rng.h>
 #include <math.h>
 #include <string.h>
@@ -9,11 +13,12 @@
 
 #include "../include/anchoring.h"
 #include "../include/geometry.h"
+#include "../include/io.h"
 #include "../include/parameters.h"
 #include "../include/potential.h"
 
 Bulk_Geometry::Bulk_Geometry(int *pt, Parameters *params) : Geometry(params) {
-  printf("Geometry: Bulk\n");
+  print_field("Geometry:", "Bulk");
   ns = (float *)calloc(Nx * Ny * Nz * 3, sizeof(float));
 
   nSurfaces = 0;
@@ -25,7 +30,7 @@ Bulk_Geometry::Bulk_Geometry(int *pt, Parameters *params) : Geometry(params) {
   else if (strcasecmp(params->XBoundtype, "periodic") == 0)
     params->XBound = &Periodic_Boundary;
   else {
-    fprintf(stderr, "X boundary condition: %s not implemented \n", params->XBoundtype);
+    fprintf(stderr, "  [ERROR] X boundary '%s' not implemented. Options: free | periodic\n", params->XBoundtype);
     exit(2);
   }
 
@@ -34,7 +39,7 @@ Bulk_Geometry::Bulk_Geometry(int *pt, Parameters *params) : Geometry(params) {
   else if (strcasecmp(params->YBoundtype, "periodic") == 0)
     params->YBound = &Periodic_Boundary;
   else {
-    fprintf(stderr, "Y boundary condition: %s not implemented \n", params->YBoundtype);
+    fprintf(stderr, "  [ERROR] Y boundary '%s' not implemented. Options: free | periodic\n", params->YBoundtype);
     exit(2);
   }
 
@@ -43,13 +48,13 @@ Bulk_Geometry::Bulk_Geometry(int *pt, Parameters *params) : Geometry(params) {
   else if (strcasecmp(params->ZBoundtype, "periodic") == 0)
     params->ZBound = &Periodic_Boundary;
   else {
-    fprintf(stderr, "Z boundary condition: %s not implemented \n", params->ZBoundtype);
+    fprintf(stderr, "  [ERROR] Z boundary '%s' not implemented. Options: free | periodic\n", params->ZBoundtype);
     exit(2);
   }
 
-  printf("xbound  %s\n", params->XBoundtype);
-  printf("ybound  %s\n", params->YBoundtype);
-  printf("zbound  %s\n", params->ZBoundtype);
+  print_field("X boundary:", params->XBoundtype);
+  print_field("Y boundary:", params->YBoundtype);
+  print_field("Z boundary:", params->ZBoundtype);
   printf("\n");
 }
 
@@ -59,17 +64,12 @@ int *Bulk_Geometry::set_point_type_normals(int *pt, Parameters *params) {
   return pt;
 }
 
-float Bulk_Geometry::latice_Potential(const nni fullni[7]) {
-  float rij[3];
+float Bulk_Geometry::site_energy(const nni fullni[8]) {
   float E = 0;
   float ni[3] = {fullni[0].x, fullni[0].y, fullni[0].z};
-  E = Geometry::newman_neighbours(fullni);
-  if (params->neighbourKind > 1)
-    E += Geometry::second_nerghbours(fullni);
-  if (params->neighbourKind == 3)
-    E += Geometry::third_nerghbours(fullni);
-  if (params->elecA!=0) 
-    E+=Electric_Potential(ni,params);
+  E = Geometry::bond_energy(fullni);
+  if (params->elecA != 0 || params->elecP != 0)
+    E += Electric_Potential(ni, params);
 
   return E;
 }

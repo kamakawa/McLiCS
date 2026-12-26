@@ -7,6 +7,8 @@ import { ChevronLeftIcon } from "../components/Icons.jsx";
 import Select from "../components/Select.jsx";
 
 const api = window.mclics;
+// O build de GPU (CUDA) ainda não está disponível no Windows
+const gpuSupported = api?.platform !== "win32";
 
 const SELECT_OPTIONS = {
   potential: ["ll", "ghrl", "pear"],
@@ -18,20 +20,18 @@ const SELECT_OPTIONS = {
   zbound: ["free", "periodic"],
   anchoring_type: [
     "rp",
+    "rp_tangent",
     "fg",
     "homeotropic",
-    "strong",
     "rp_ghrl",
     "fg_ghrl",
     "homeotropic_ghrl",
-    "strong_ghrl",
   ],
-    nk: ["1"],
 };
 
 const INTEGER_FIELDS = new Set(["Nx", "Ny", "Nz", "MCS", "MCT", "fn"]);
 const NUMERIC_FIELDS = new Set(["Ti", "Tf", "dT", "p0", "k11", "k22", "k33"]);
-const ANGLE_REQUIRED_TYPES = new Set(["rp", "strong", "rp_ghrl", "strong_ghrl"]);
+const ANGLE_REQUIRED_TYPES = new Set(["rp", "rp_tangent", "rp_ghrl"]);
 
 export default function Setup() {
   const nav = useNavigate();
@@ -581,25 +581,25 @@ export default function Setup() {
 
             <Row cols={3}>
               <Input
-                label="elecEi"
-                value={p.elecEi}
-                onChange={(v) => setField("elecEi", v)}
+                label="Ei"
+                value={p.Ei}
+                onChange={(v) => setField("Ei", v)}
                 compact
-                error={validation.fieldErrors.elecEi}
+                error={validation.fieldErrors.Ei}
               />
               <Input
-                label="elecEf"
-                value={p.elecEf}
-                onChange={(v) => setField("elecEf", v)}
+                label="Ef"
+                value={p.Ef}
+                onChange={(v) => setField("Ef", v)}
                 compact
-                error={validation.fieldErrors.elecEf}
+                error={validation.fieldErrors.Ef}
               />
               <Input
-                label="elecdE"
-                value={p.elecdE}
-                onChange={(v) => setField("elecdE", v)}
+                label="dE"
+                value={p.dE}
+                onChange={(v) => setField("dE", v)}
                 compact
-                error={validation.fieldErrors.elecdE}
+                error={validation.fieldErrors.dE}
               />
             </Row>
           </Section>
@@ -609,6 +609,18 @@ export default function Setup() {
           <div style={s.footerLeft}>
             <div style={s.footerTitle}>{t("runSimulation")}</div>
             <div style={s.footerSub}>{t("runSimulationSub")}</div>
+            {Object.keys(p.extra || {}).length ? (
+              <div style={s.footerSub}>
+                {t("extraParamsKept", {
+                  list: Object.entries(p.extra).map(([k, v]) => `${k} ${v}`).join(", "),
+                })}
+              </div>
+            ) : null}
+            {!gpuSupported ? (
+              <div style={s.gpuNotice} role="status">
+                ⚠ {t("gpuUnavailableWindows")}
+              </div>
+            ) : null}
           </div>
 
           <div style={s.runActions}>
@@ -641,7 +653,8 @@ export default function Setup() {
               onMouseEnter={() => setHoverGPU(true)}
               onMouseLeave={() => setHoverGPU(false)}
               onClick={() => run("gpu")}
-              disabled={!validation.ok}
+              disabled={!validation.ok || !gpuSupported}
+              title={gpuSupported ? undefined : t("gpuUnavailableWindows")}
             >
               {t("runGPU")}
             </button>
@@ -890,7 +903,6 @@ function buildParamTxt(p) {
   lines.push("");
 
   push(lines, "fn", p.fn);
-  push(lines, "nk", "1");
 
   lines.push("");
 
@@ -925,9 +937,13 @@ function buildParamTxt(p) {
   push(lines, "elecY", p.elecY);
   push(lines, "elecZ", p.elecZ);
   push(lines, "elecA", p.elecA);
-  push(lines, "elecEi", p.elecEi);
-  push(lines, "elecEf", p.elecEf);
-  push(lines, "elecdE", p.elecdE);
+  push(lines, "Ei", p.Ei);
+  push(lines, "Ef", p.Ef);
+  push(lines, "dE", p.dE);
+
+  lines.push("");
+
+  Object.entries(p.extra || {}).forEach(([key, value]) => push(lines, key, value));
 
   const anchors = (p.anchoring || [])
     .map((a, i) => ({ ...a, id: i }))
@@ -951,8 +967,6 @@ function buildParamTxt(p) {
 function normalizeParams(raw) {
   const base = defaultParams();
   const p = { ...base, ...(raw || {}) };
-
-  p.nk = "1";
 
   if (!Array.isArray(p.anchoring)) p.anchoring = [];
   p.anchoring = p.anchoring.map((a, i) => ({
@@ -979,7 +993,6 @@ function defaultParams() {
     dT: "-0.05",
     p0: "0",
     fn: "2",
-    nk: "1",
     k11: "1",
     k22: "1.0",
     k33: "1",
@@ -999,10 +1012,11 @@ function defaultParams() {
     elecY: "",
     elecZ: "",
     elecA: "",
-    elecEi: "",
-    elecEf: "",
-    elecdE: "",
+    Ei: "",
+    Ef: "",
+    dE: "",
     anchoring: [],
+    extra: {},
   };
 }
 function isIntegerString(value) {
@@ -1066,19 +1080,13 @@ function validateParams(p, lang) {
     "elecY",
     "elecZ",
     "elecA",
-    "elecEi",
-    "elecEf",
-    "elecdE",
+    "Ei",
+    "Ef",
+    "dE",
   ]) {
     const v = clean(p[key]);
     if (v && !isNumberString(v)) fieldErrors[key] = numErr(key);
   }
-
-    if (clean(p.nk) !== "1") {
-      fieldErrors.nk = pt
-        ? 'nk deve ser obrigatoriamente "1".'
-        : 'nk must be strictly "1".';
-    }
 
   for (const key of ["potential", "ic", "evol", "geometry", "xbound", "ybound", "zbound"]) {
     const options = SELECT_OPTIONS[key];
@@ -1350,6 +1358,16 @@ const s = {
   footerLeft: { display: "grid", gap: 3 },
   footerTitle: { fontWeight: 950 },
   footerSub: { fontSize: 12, color: "var(--muted)", fontWeight: 700 },
+  gpuNotice: {
+    marginTop: 8,
+    padding: "8px 12px",
+    borderRadius: 10,
+    fontSize: 12,
+    fontWeight: 800,
+    color: "#b45309",
+    background: "rgba(245,158,11,0.14)",
+    border: "1px solid rgba(245,158,11,0.45)",
+  },
   runActions: { display: "flex", gap: 10, flexWrap: "wrap" },
   runCPU: {
     border: "1px solid var(--border-color)",

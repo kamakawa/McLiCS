@@ -1,3 +1,7 @@
+// McLics - Monte Carlo Liquid Crystal Simulator
+// Copyright (C) 2026 The McLics authors (see AUTHORS)
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Sphere geometry: droplet centred at (Nx/2, Ny/2, Nz/2) (integer division) with one surface layer of radial normals.
 #include <gsl/gsl_rng.h>
 #include <math.h>
 #include <string.h>
@@ -9,11 +13,12 @@
 
 #include "../include/anchoring.h"
 #include "../include/geometry.h"
+#include "../include/io.h"
 #include "../include/parameters.h"
 #include "../include/potential.h"
 
 Sphere_Geometry::Sphere_Geometry(int *pt, Parameters *params) : Geometry(params) {
-  printf("Geometry: Sphere\n");
+  print_field("Geometry:", "Sphere");
   nSurfaces = 1;
   sprintf(params->XBoundtype, "free");
   sprintf(params->YBoundtype, "free");
@@ -52,21 +57,16 @@ int *Sphere_Geometry::set_point_type_normals(int *pt, Parameters *params) {
   return pt;
 }
 
-float Sphere_Geometry::latice_Potential(const nni fullni[7]) {
-  float rij[3];
+float Sphere_Geometry::site_energy(const nni fullni[8]) {
   float E = 0;
   float ni[3] = {fullni[0].x, fullni[0].y, fullni[0].z};
   float s[3] = {fullni[7].x, fullni[7].y, fullni[7].z};
-  E = Geometry::newman_neighbours(fullni);
+  E = Geometry::bond_energy(fullni);
 
-  if (params->neighbourKind > 1)
-    E += Geometry::second_nerghbours(fullni);
-  if (params->neighbourKind == 3)
-    E += Geometry::third_nerghbours(fullni);
   if (fullni[0].pt > 1)
     E += surfaces[fullni[0].pt - 2]->surface_potential(ni, s);
-  if (params->elecA!=0) 
-    E+=Electric_Potential(ni,params);
+  if (params->elecA != 0 || params->elecP != 0)
+    E += Electric_Potential(ni, params);
 
   return E;
 }

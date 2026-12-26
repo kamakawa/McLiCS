@@ -294,7 +294,6 @@ function defaultParams() {
     dT: "-0.05",
     p0: "0",
     fn: "2",
-    nk: "1",
     k11: "1",
     k22: "1.0",
     k33: "1",
