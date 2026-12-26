@@ -412,11 +412,12 @@ export default function Setup() {
           box-shadow: var(--shadow-soft);
         }
 
+        .ui-hover:disabled,
         .ui-hover:disabled:hover{
           transform:none;
-          box-shadow:none;
-          cursor:not-allowed;
-          opacity:0.6;
+          box-shadow:none !important;
+          cursor:not-allowed !important;
+          opacity:0.45;
         }
 
         .setup-input{
