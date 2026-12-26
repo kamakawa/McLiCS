@@ -69,23 +69,17 @@ function projectRoot() {
   return path.resolve(__dirname, "..", "..", "..");
 }
 
-const IS_WINDOWS = process.platform === "win32";
-
-// Mesmo nome de pasta que o Makefile usa em OUT_DIR (dist/$(PLATFORM))
-function backendPlatform() {
-  return IS_WINDOWS ? "win-x64" : "linux-x64";
-}
-
 function backendSourceDir() {
   return path.join(projectRoot(), "backend");
 }
 
+// Mesma pasta que o Makefile usa em OUT_DIR
 function devBackendDir() {
-  return path.join(backendSourceDir(), "dist", backendPlatform());
+  return path.join(backendSourceDir(), "dist", "linux-x64");
 }
 
 function packagedBackendDir() {
-  return path.join(process.resourcesPath, "backend", backendPlatform());
+  return path.join(process.resourcesPath, "backend", "linux-x64");
 }
 
 function backendDir() {
@@ -93,34 +87,7 @@ function backendDir() {
 }
 
 function backendBinaryName(mode) {
-  const name = mode === "cpu" ? "mc_sim_cpu" : "mc_sim";
-  return IS_WINDOWS ? `${name}.exe` : name;
-}
-
-// No Windows o backend é compilado com o make/g++ do MSYS2 (MinGW64)
-function msys2Root() {
-  return process.env.MSYS2_ROOT || "C:\\msys64";
-}
-
-function makeCommand() {
-  if (!IS_WINDOWS) {
-    return { cmd: "make", env: process.env };
-  }
-
-  const root = msys2Root();
-  const cmd = path.join(root, "usr", "bin", "make.exe");
-  const toolPath = [path.join(root, "mingw64", "bin"), path.join(root, "usr", "bin")];
-
-  return {
-    cmd,
-    env: {
-      ...process.env,
-      PATH: [...toolPath, process.env.PATH || ""].join(path.delimiter),
-    },
-    missing: !fs.existsSync(cmd)
-      ? `MSYS2 não encontrado em ${root}. Instale o MSYS2 (com mingw-w64-x86_64-gcc, mingw-w64-x86_64-gsl e make) ou defina MSYS2_ROOT.`
-      : "",
-  };
+  return mode === "cpu" ? "mc_sim_cpu" : "mc_sim";
 }
 
 function runsBaseDir() {
@@ -534,12 +501,6 @@ ipcMain.handle("run-sim", async (_event, { mode, paramText }) => {
   };
 
   try {
-    if (IS_WINDOWS && mode !== "cpu") {
-      const msg = "O modo GPU ainda não é suportado no Windows. Use o modo CPU.";
-      finishRun({ code: -1, error: msg, stage: "platform" });
-      throw new Error(msg);
-    }
-
     try {
       fs.writeFileSync(paramPath, prepareParamText(paramText, { mode, workdir }), "utf8");
     } catch (e) {
@@ -552,16 +513,9 @@ ipcMain.handle("run-sim", async (_event, { mode, paramText }) => {
       console.log("Mode:", mode);
       console.log("Backend:", backend);
 
-      const make = makeCommand();
-      if (make.missing) {
-        finishRun({ code: -1, error: make.missing, stage: "compile" });
-        throw new Error(make.missing);
-      }
-
       const makeArgs = mode === "cpu" ? ["CPU"] : [];
-      const compile = spawnSync(make.cmd, makeArgs, {
+      const compile = spawnSync("make", makeArgs, {
         cwd: backendSourceDir(),
-        env: make.env,
         encoding: "utf8",
       });
 

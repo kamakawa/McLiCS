@@ -19,9 +19,8 @@
 
 ---
 
-> **Esta cópia faz parte do app McLiCS.** O código é o do pacote McLics 0.1, com duas diferenças: o `Makefile` gera
-> `dist/<plataforma>/mc_sim_cpu` (e `mc_sim` com CUDA) em vez de `./mclics`, e `uint` virou `unsigned int` para
-> compilar também no Windows com MSYS2/MinGW-w64, que aqui é suportado (só CPU). A pasta `paper/` ficou de fora.
+> **Esta cópia faz parte do app McLiCS.** O código é o do pacote McLics 0.1, sem alterações. Muda só o `Makefile`,
+> que gera `dist/linux-x64/mc_sim_cpu` (e `mc_sim` com CUDA) em vez de `./mclics`. A pasta `paper/` ficou de fora.
 > Testes: `make test`.
 
 ---

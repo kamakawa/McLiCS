@@ -20,7 +20,7 @@
 // CPU Monte Carlo step and energy. The GPU versions are in evolve.cu.
 
 // Copies site pos into nLocal, or marks it as absent (pt = 0) when the neighbour does not exist (free boundary).
-void inline setNni(unsigned int pos, int conditional, nni *nLocal, float *ni, int *pt) {
+void inline setNni(uint pos, int conditional, nni *nLocal, float *ni, int *pt) {
   if (conditional == 1) {
     nLocal->x = ni[pos * 3 + 0];
     nLocal->y = ni[pos * 3 + 1];

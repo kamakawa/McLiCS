@@ -22,8 +22,6 @@ import {
 import { SHAPES, buildGeometry, geometryError, geometryParams } from "../utils/geometryFiles.js";
 
 const api = window.mclics;
-// O build de GPU (CUDA) ainda não está disponível no Windows
-const gpuSupported = api?.platform !== "win32";
 
 // Lê o CSV indicado no campo e devolve o tamanho da rede e as superfícies que ele descreve.
 function useCsvInfo(filePath) {
@@ -378,11 +376,6 @@ export default function Setup() {
                 })}
               </div>
             ) : null}
-            {!gpuSupported ? (
-              <div style={s.gpuNotice} role="status">
-                ⚠ {t("gpuUnavailableWindows")}
-              </div>
-            ) : null}
           </div>
 
           <div style={s.runActions}>
@@ -393,8 +386,7 @@ export default function Setup() {
               style={s.runGPU}
               className="ui-hover"
               onClick={() => run("gpu")}
-              disabled={!validation.ok || starting || !gpuSupported}
-              title={gpuSupported ? undefined : t("gpuUnavailableWindows")}
+              disabled={!validation.ok || starting}
             >
               {t("runGPU")}
             </button>
@@ -815,16 +807,6 @@ const s = {
   footerLeft: { display: "grid", gap: 3 },
   footerTitle: { fontWeight: 950 },
   footerSub: { fontSize: 12, color: "var(--muted)", fontWeight: 700 },
-  gpuNotice: {
-    marginTop: 8,
-    padding: "8px 12px",
-    borderRadius: 10,
-    fontSize: 12,
-    fontWeight: 800,
-    color: "#b45309",
-    background: "rgba(245,158,11,0.14)",
-    border: "1px solid rgba(245,158,11,0.45)",
-  },
   runActions: { display: "flex", gap: 10, flexWrap: "wrap" },
   runCPU: {
     border: "1px solid var(--border-color)",
